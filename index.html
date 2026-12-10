@@ -2247,7 +2247,7 @@ function Dashboard(){
 
 
 
-        {tab==='profit' && <ProfitView cost={cost} setCost={setCost} supply={supply} setSupply={setSupply} skuWeeks={skuWeeks} skuMaster={sortedSkuMaster} opRate={opRate} setOpRate={setOpRate} isReadOnly={isReadOnly} />}
+        {tab==='profit' && <ProfitView cost={cost} setCost={setCost} supply={supply} setSupply={setSupply} skuWeeks={skuWeeks} skuMaster={sortedSkuMaster} opRate={opRate} setOpRate={setOpRate} isReadOnly={isReadOnly} ctrl={ctrl} />}
         {tab==='profit' && <ChannelProfitPanel channelWeekly={channelWeekly} channelSkuWeekly={channelSkuWeekly} skuMaster={sortedSkuMaster} skuWeeks={skuWeeks} cost={cost} supply={supply} opRate={opRate} isReadOnly={isReadOnly} />}
 
 
@@ -4236,7 +4236,58 @@ function InsightView({ skuMaster, skuWeeks, skuMetrics, channelWeekly, channelSk
 
 
 
-function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly,opRate:opRateProp,setOpRate:setOpRateProp}){
+function StockGmvTrendModal({ data, onClose }) {
+  const lastPt = data.length ? data[data.length-1] : null;
+  const diff = lastPt ? lastPt.actual - lastPt.ctrl : 0;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl my-auto">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <h3 className="font-bold flex items-center gap-2"><BarChart3 className="w-5 h-5 text-teal-600"/> 每周库存金额趋势（期末库存 × 单价 · 双口径）</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5"/></button>
+        </div>
+        <div className="p-5 space-y-4">
+          {lastPt && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="rounded-xl bg-teal-50 border border-teal-100 p-3">
+                <div className="text-xs text-teal-500 mb-1">最新周 · 实际售价口径</div>
+                <div className="text-lg font-bold text-teal-700">¥{fmtMoney(lastPt.actual)}</div>
+              </div>
+              <div className="rounded-xl bg-red-50 border border-red-100 p-3">
+                <div className="text-xs text-red-500 mb-1">最新周 · 控价口径</div>
+                <div className="text-lg font-bold text-red-600">¥{fmtMoney(lastPt.ctrl)}</div>
+              </div>
+              <div className={`rounded-xl border p-3 ${diff<0?'bg-red-50 border-red-200':'bg-slate-50 border-slate-200'}`}>
+                <div className="text-xs text-slate-500 mb-1">两口径差额（实际-控价）</div>
+                <div className={`text-lg font-bold ${diff<0?'text-red-600':'text-slate-700'}`}>{diff>=0?'+':''}¥{fmtMoney(diff)}</div>
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                <div className="text-xs text-slate-500 mb-1">最新周 · 期末库存件数</div>
+                <div className="text-lg font-bold text-slate-700">{fmtNum(lastPt.qty)}</div>
+              </div>
+            </div>
+          )}
+          <div className="h-72 w-full">
+            <ResponsiveContainer>
+              <LineChart data={data} margin={{top:5,right:10,left:0,bottom:0}}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9"/>
+                <XAxis dataKey="label" tick={{fontSize:12,fill:'#94a3b8'}}/>
+                <YAxis tick={{fontSize:12,fill:'#94a3b8'}} tickFormatter={v=>(v/10000).toFixed(0)+'万'}/>
+                <Tooltip formatter={v=>'¥'+fmtMoney(v)}/>
+                <Legend/>
+                <Line name="实际售价口径（当周GMV÷销量）" dataKey="actual" stroke="#0d9488" strokeWidth={2} dot={{r:2}}/>
+                <Line name="控价口径（公域控价）" dataKey="ctrl" stroke="#dc2626" strokeWidth={2} strokeDasharray="5 4" dot={false}/>
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="text-xs text-slate-400">口径：每周库存金额 = Σ（该 SKU 该周期末库存 × 单价）。实际售价口径取当周 GMV÷销量；当周无销量时向前取最近一次有销量周的均价，仍无则取累计均价，再无则退化为控价。控价口径 = 期末库存 × 公域控价（未录控价的 SKU 该项计 0）。两线差距即实际成交价相对控价的整体折让规模。</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly,opRate:opRateProp,setOpRate:setOpRateProp,ctrl}){
 
   const [showUpload,setShowUpload]=useState(false);
 
@@ -4251,6 +4302,8 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
   const [flt,setFlt]=useState({});
 
   const [showSupplyDetail,setShowSupplyDetail]=useState(false);
+
+  const [showStockGmvTrend,setShowStockGmvTrend]=useState(false);
 
   // v3.5：品牌表与分销商表各自独立的一组滚动同步 ref，互不共用
   const brandTopRef=useRef(null);
@@ -4452,6 +4505,28 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
   const distSummary=(()=>{let wGmv=0,wCost=0,cGmv=0,cCost=0;for(const s of skuMaster){const sp=+supply[s.code]||0;const wg=skuWeeks[s.code]?.[last]?.gmv||0;const ws=skuWeeks[s.code]?.[last]?.sales||0;wGmv+=wg;wCost+=sp*ws;for(let i=0;i<PERIODS.length;i++){const g=skuWeeks[s.code]?.[i]?.gmv||0;const sl=skuWeeks[s.code]?.[i]?.sales||0;cGmv+=g;cCost+=sp*sl;}}const wGross=wGmv-wCost,cGross=cGmv-cCost;const wNet=wGmv*(1-opRate/100)-wCost,cNet=cGmv*(1-opRate/100)-cCost;const pct=(n,d)=>d>0?(n/d*100):0;return{wGross:Math.round(wGross),cGross:Math.round(cGross),wNet:Math.round(wNet),cNet:Math.round(cNet),wGrossR:pct(wGross,wGmv),cGrossR:pct(cGross,cGmv),wNetR:pct(wNet,wGmv),cNetR:pct(cNet,cGmv),priceRoom:cCost>0?(cGmv*(1-opRate/100)/cCost-1)*100:0};})();
 
+  // v3.12：每周库存金额趋势（期末库存×单价，双口径：当周实际均价 / 公域控价）
+  const stockGmvTrend=PERIODS.map((p,i)=>{
+    let byActual=0,byCtrl=0,qty=0;
+    for(const s of skuMaster){
+      const weeks=skuWeeks[s.code]||[];
+      const end=weeks[i]?.end||0;
+      if(end<=0) continue;
+      qty+=end;
+      let ap=0;
+      const w=weeks[i];
+      if((w?.sales||0)>0&&(w?.gmv||0)>0){ ap=w.gmv/w.sales; }
+      else{
+        for(let j=i-1;j>=0;j--){ const wj=weeks[j]; if((wj?.sales||0)>0&&(wj?.gmv||0)>0){ ap=wj.gmv/wj.sales; break; } }
+        if(ap<=0){ let cs=0,cg=0; for(let j=0;j<=i;j++){ cs+=weeks[j]?.sales||0; cg+=weeks[j]?.gmv||0; } if(cs>0) ap=cg/cs; }
+        if(ap<=0) ap=+((ctrl||{})[s.code])||0;
+      }
+      byActual+=ap*end;
+      byCtrl+=(+((ctrl||{})[s.code])||0)*end;
+    }
+    return {label:p.label, actual:Math.round(byActual), ctrl:Math.round(byCtrl), qty};
+  });
+
 
 
   const masterCodeSet=new Set(skuMaster.map(s=>s.code));
@@ -4484,7 +4559,7 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
         <Kpi icon={<PackageSearch className="w-5 h-5"/>} tint="#06b6d4" label="本周件数" value={fmtNum(totalWeekSales)} sub={`较上周 ${salesChg>=0?'+':''}${salesChg.toFixed(1)}%`}/>
 
-        <Kpi icon={<BarChart3 className="w-5 h-5"/>} tint="#0d9488" label="我方总库存GMV" value={'¥'+fmtMoney(totalStockGmv)} sub={`已实现 ¥${fmtMoney(totalCumGmv)} · 库存潜在 ¥${fmtMoney(stockPotentialGmv)}`}/>
+        <Kpi icon={<BarChart3 className="w-5 h-5"/>} tint="#0d9488" label="我方总库存GMV" value={'¥'+fmtMoney(totalStockGmv)} sub={`已实现 ¥${fmtMoney(totalCumGmv)} · 库存潜在 ¥${fmtMoney(stockPotentialGmv)} · 点击看周趋势`} onClick={()=>setShowStockGmvTrend(true)}/>
 
         <Kpi icon={<Store className="w-5 h-5"/>} tint="#8b5cf6" label="我方总供货额" value={'¥'+fmtMoney(totalSupplyAmount)} sub={`整体转化 ...`} onClick={()=>setShowSupplyDetail(true)} />
 
@@ -4611,6 +4686,8 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
       
 
       {showSupplyDetail && <SupplyDetailModal skuMaster={skuMaster} skuWeeks={skuWeeks} supply={supply} onClose={()=>setShowSupplyDetail(false)} />}
+
+      {showStockGmvTrend && <StockGmvTrendModal data={stockGmvTrend} onClose={()=>setShowStockGmvTrend(false)} />}
 
       {!isReadOnly && <BatchUploadModal open={showUpload} onClose={()=>setShowUpload(false)} mode="cost" onApply={applyUpload} skuMaster={skuMaster}/>}
 
