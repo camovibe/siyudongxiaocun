@@ -8,10 +8,9 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>兆丰渠道周转 · 全维看板</title>
+<title>兆丰渠道周转 · 全维看板（仅阅读）</title>
 
-<!-- v3.11 新增（在 v3.10 之上，零口径改动）：① 利润监控页新增「渠道利润质量 · 沟通策略（分销商为主·品牌为辅）」面板：近4周/累计 分销商毛利率·净利率·净利额、净利率周环比与近4周vs前4周变化(pp)、分销商净利排名及排名变化、利润效率差、供价上调空间、价格指数、品牌毛利与利润分配比（辅）、四象限沟通策略与预警；有 SKU×渠道 明细按精确口径，否则按当周全渠道 SKU 结构估算并标注；② 机会洞察页新增「滞销与渠道通货能力」面板：SKU/品类滞销分级（阈值可调，新品保护）、积压超额件数（取整）与货值、品类渠道集中度、渠道×品类通货矩阵、渠道能力缺口、滞销 SKU 去化渠道与铺货机会；均支持 CSV 导出 -->
-<!-- v3.10 SKU 汇总表新增「有货率」列（在 v3.9 之上）：有货率 = 累计有货天数 ÷ 自首条有记录周以来的天数（分母不含未上市期），<60% 红（断货严重）/ <85% 黄 / 否则绿；区分「断货」与「动销不行」两类问题品 -->
+<!-- v3.8 在线仅阅读版 · isReadOnly 强制为 true · 上传/导入/导出/Gist同步/SKU维护/设置密码/成本/供货价/控价/运营费率/活动增删改/质量忽略操作 全部移除 · 数据主源为同源 ./data.json（本地推送时双写），Gist 兜底 · 含同步状态徽章 · 分析数值缺失显示「—」、Sparkline 断线、净利公式修正 · 活动分析 v3.6：dataCoverage 覆盖元数据、暂估/确认双态、诊断五态周视图 · v3.7：时间轴 id 化、数据质量卡、缓存键隔离、防误操作锁 · v3.8：滚动4周周转率、月均折算、质量忽略项同步展示（只读版不可操作） · 基于 v3.8 完整功能裁剪 -->
 <!-- 历史 v3.9 月均周转改有货月口径（在 v3.8 之上）：月均 = 累计周转 ÷ 有货月数，有货周 = 期初>0 或入库>0，无记录周与零库存周不计入分母；有货不足 4 周显示「样本不足」不折算；累计周转原值不变 -->
 <!-- 历史 v3.8 周转率与质量卡体验升级（在 v3.7 数据可靠性之上）：① 滚动周转率改真·滚动4周窗口口径（近4周售出 ÷ 窗口期初期末近似平均库存），一处缺数据只影响前后4周断线、不再永久断线；SKU总览 Sparkline 同步切换；② 累计数量周转 KPI 保持原口径原数值，新增「≈月均 X 次」折算副文案；③ 数据质量卡支持逐项/整类忽略与恢复，忽略项随导出/Gist/本地草稿持久化同步，只读版只展示过滤后视图（无忽略按钮）；导入、ROI、对账等所有数值口径不变 -->
 <!-- 历史 v3.7 数据可靠性定向升级（在 v3.6 活动分析定向重构之上）：① 导入原子事务+预览校验+行级错误（行号/列名/原值）+导入历史+一键撤销；② 三模式语义（upsert 按业务主键更新·默认 / replace 覆盖全部历史 / appendNew 仅新增周期），杜绝重复导入静默累加；③ 时间轴 id 化（YYYY-MM-DD 锚定，TIMELINE_BASE_YEAR=2026，跨年回绕），dataCoverage 键迁 periodId，活动保存写 startPeriodId；④ CSV 强化解析（BOM/千分位/非法整数金额拒绝）；⑤ 统一 genSkuMetrics 唯一实现，缺周保留 null 不补 0；⑥ 数据质量卡（库存恒等式差异/连续性断点/SKU vs 渠道 GMV 对账/缺周记录，只提示不自动修正）；⑦ 同步重写——缓存键隔离、数据源优先级 ?gist=>已存 gistId>默认>./data.json、Gist 走 API 取真实 raw_url、syncSeq+AbortController 防竞态、推送前 revision 冲突检查；⑧ 密码改称「防误操作锁（非安全访问控制）」，活动ROI tab 纳入门禁；⑨ JSON 持久化去派生 skuMetrics + schemaVersion=v3.7。数值口径未变，活动 ROI 与 v3.6 完全一致 -->
@@ -313,20 +312,6 @@ function pad2(n){ return String(n).padStart(2,'0'); }
 function isRealDate(y,m,d){ if(!Number.isInteger(y)||!Number.isInteger(m)||!Number.isInteger(d)) return false; const dt=new Date(Date.UTC(y,m-1,d)); return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d; }
 function makePeriodId(y,m,d){ return isRealDate(y,m,d)?(y+'-'+pad2(m)+'-'+pad2(d)):null; }
 function periodLabelFromId(id){ const p=String(id||'').split('-'); return p.length===3?(parseInt(p[1],10)+'/'+parseInt(p[2],10)):String(id||''); }
-
-/* v3.9：未来 N 周预录周期（不写入 PERIODS，仅供活动预录入起始周的选择与保存解析） */
-function genFuturePeriods(n){
-  const last = PERIODS[PERIODS.length-1];
-  const out = [];
-  if (!last) return out;
-  const y0=+String(last.id).slice(0,4), m0=+String(last.id).slice(5,7), d0=+String(last.id).slice(8,10);
-  for (let k=1;k<=(n||8);k++){
-    const dt=new Date(Date.UTC(y0, m0-1, d0+7*k));
-    const id=makePeriodId(dt.getUTCFullYear(), dt.getUTCMonth()+1, dt.getUTCDate());
-    if (id) out.push({ id, days: WEEK_DAYS, label: periodLabelFromId(id), future: true });
-  }
-  return out;
-}
 
 /* 解析周期输入 → {y,m,d,id}；缺年份且无锚定年 → {needYear:true}（禁止用当前年份/随机年猜测） */
 function parsePeriodInput(raw, anchorYear){
@@ -1157,7 +1142,8 @@ function SkuOverviewTable({ skuMaster, skuMetrics, onSelectSku }) {
 
 function Dashboard(){
 
-  const isReadOnly = typeof window !== 'undefined' && window.location.protocol !== 'file:';
+  // 在线仅阅读版：强制只读，所有编辑入口（上传/导入/导出/Gist同步/SKU维护/设置密码/成本/供货价/控价/运营费率/活动增删改）无条件移除，仅保留阅览与 Gist 数据拉取
+  const isReadOnly = true;
 
 
 
@@ -1594,11 +1580,7 @@ function Dashboard(){
 
       const cachedNew = safeStorage.getItem('zhaofeng_data__local');
 
-      const legacyDraft = safeStorage.getItem('zhaofeng_data');
-
-      cached = cachedNew || legacyDraft; // 旧键只在本地 file:// 作显式迁移来源
-
-      if (legacyDraft) safeStorage.removeItem('zhaofeng_data'); // v3.8.2：旧键读取后即删（约 4MB），释放配额；草稿由自动保存重写到新键
+      cached = cachedNew || safeStorage.getItem('zhaofeng_data'); // 旧键只在本地 file:// 作显式迁移来源
 
     }
 
@@ -1625,53 +1607,20 @@ function Dashboard(){
 
 
 
-// v3.8.2：本地草稿持久化（含手动重试入口）。配额不足时自动清理可再生缓存后重试；仍失败则亮横幅
-  const persistLocal = () => {
+useEffect(() => {
 
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return;
+
+    if (!hydratedRef.current) return; // v3.7（规则八）：首次 hydration 完成后才允许自动保存
 
     // demo 来源的编辑也保存为「本地草稿」（source 标记区分）；不再存派生 skuMetrics（减体积，加载时重算）
     const data = { skuMaster, skuWeeks, channelWeekly, channelSkuWeekly, cost, supply, ctrl, PERIODS, activities, opRate, dataCoverage, importHistory, qualityIgnores,
 
       schemaVersion: SCHEMA_VERSION, datasetId: DATASET_ID, version: 'v3.8', source: hasRealData ? 'real' : 'demo-draft', modifiedAt: Date.now(), exportedAt: Date.now() };
 
-    let json;
-    try { json = JSON.stringify(data); } catch(e) { setSaveError(true); return false; }
-
-    let okSave = safeStorage.setItem('zhaofeng_data__local', json);
-
-    if (!okSave) {
-      // 重试 1：清理旧版遗留键 + 在线缓存键（均可重新拉取/再生）
-      safeStorage.removeItem('zhaofeng_data');
-      try {
-        const toDel = [];
-        for (let i = 0; i < window.localStorage.length; i++) {
-          const k = window.localStorage.key(i);
-          if (k && (k.indexOf('zhaofeng_data__gist_') === 0 || k === 'zhaofeng_data__pages')) toDel.push(k);
-        }
-        toDel.forEach(k => safeStorage.removeItem(k));
-      } catch(e) {}
-      okSave = safeStorage.setItem('zhaofeng_data__local', json);
-    }
-
-    if (!okSave) {
-      // 重试 2：清掉持久化的撤销快照（本次会话内的撤销不受影响），优先保住草稿
-      safeStorage.removeItem('zhaofeng_import_undo');
-      okSave = safeStorage.setItem('zhaofeng_data__local', json);
-    }
+    const okSave = safeStorage.setItem('zhaofeng_data__local', JSON.stringify(data));
 
     setSaveError(!okSave); // 保存失败（如超配额）必须可见
-    return okSave;
-
-  };
-
-  useEffect(() => {
-
-    if (typeof window === 'undefined') return;
-
-    if (!hydratedRef.current) return; // v3.7（规则八）：首次 hydration 完成后才允许自动保存
-
-    persistLocal();
 
   }, [skuMaster, skuWeeks, skuMetrics, channelWeekly, channelSkuWeekly, cost, supply, ctrl, activities, opRate, dataCoverage, importHistory, qualityIgnores, hasRealData]);
 
@@ -1716,7 +1665,7 @@ function Dashboard(){
 
       setImportUndo(_undo);
 
-      safeStorage.setItem('zhaofeng_import_undo', JSON.stringify({..._undo, snapshot:{..._undo.snapshot, skuMetrics:undefined}})); // v3.8.1：撤销快照仅本机持久化，不随 Gist 同步；v3.8.2：skuMetrics 为派生数据不落盘（省配额），恢复时重算
+      safeStorage.setItem('zhaofeng_import_undo', JSON.stringify(_undo)); // v3.8.1：撤销快照仅本机持久化，不随 Gist 同步
 
       commitPeriodsInPlace(res.periods);
 
@@ -1770,7 +1719,7 @@ function Dashboard(){
 
       setImportUndo(_undo);
 
-      safeStorage.setItem('zhaofeng_import_undo', JSON.stringify({..._undo, snapshot:{..._undo.snapshot, skuMetrics:undefined}})); // v3.8.2：skuMetrics 为派生数据不落盘（省配额），恢复时重算
+      safeStorage.setItem('zhaofeng_import_undo', JSON.stringify(_undo));
 
       commitPeriodsInPlace(res.periods);
 
@@ -1825,7 +1774,7 @@ function Dashboard(){
 
     commitPeriodsInPlace(s.periods);
 
-    setSkuWeeks(s.skuWeeks); setSkuMetrics(s.skuMetrics || genSkuMetrics(skuMaster, s.skuWeeks, s.periods)); // v3.8.2：落盘快照不含派生 skuMetrics 时现场重算
+    setSkuWeeks(s.skuWeeks); setSkuMetrics(s.skuMetrics);
 
     setChannelWeekly(s.channelWeekly); setChannelSkuWeekly(s.channelSkuWeekly);
 
@@ -1944,7 +1893,7 @@ function Dashboard(){
             {!isReadOnly && (<button onClick={()=>setShowPassSetting(true)} className="inline-flex items-center gap-1 text-indigo-500 hover:text-indigo-600 font-medium transition-colors"><Settings className="w-3.5 h-3.5"/>设置密码</button>)}
             {!isReadOnly && (<button onClick={exportData} className="inline-flex items-center gap-1 text-indigo-500 hover:text-indigo-600 font-medium transition-colors"><Download className="w-3.5 h-3.5"/>导出数据</button>)}
             {!isReadOnly && importUndo && (<button onClick={undoImport} title={importUndo.label} className="inline-flex items-center gap-1 text-rose-500 hover:text-rose-600 font-medium transition-colors"><RotateCcw className="w-3.5 h-3.5"/>撤销导入</button>)}
-            {saveError && (<button onClick={()=>{ if(persistLocal()){alert('✅ 本地保存已恢复，草稿写入成功');}else{alert('❌ 仍然保存失败：浏览器本地存储空间不足。\n\n建议：先点「导出数据」备份 JSON，再在浏览器设置中清除本页站点数据，重新打开后「导入数据」恢复。');} }} title="点击重试本地保存" className="text-xs px-2 py-0.5 rounded-full font-medium bg-rose-100 text-rose-700 hover:bg-rose-200 cursor-pointer transition-colors">本地保存失败（未保存）· 点击重试</button>)}
+            {saveError && (<span className="text-xs px-2 py-0.5 rounded-full font-medium bg-rose-100 text-rose-700">本地保存失败（未保存）</span>)}
             {!isReadOnly && (<button onClick={()=>setShowGistSync(true)} className="inline-flex items-center gap-1 text-indigo-500 hover:text-indigo-600 font-medium transition-colors"><Upload className="w-3.5 h-3.5"/>Gist 同步</button>)}
             {!isReadOnly && (<input type="file" ref={importRef} accept=".json" className="hidden" onChange={e=>{if(e.target.files[0]) importData(e.target.files[0]); e.target.value='';}}/>)}
             {!isReadOnly && (<button onClick={()=>importRef.current && importRef.current.click()} className="inline-flex items-center gap-1 text-indigo-500 hover:text-indigo-600 font-medium transition-colors"><Upload className="w-3.5 h-3.5"/>导入数据</button>)}
@@ -2238,7 +2187,6 @@ function Dashboard(){
 
 
         {tab==='insight' && <InsightView skuMaster={sortedSkuMaster} skuWeeks={skuWeeks} skuMetrics={skuMetrics} channelWeekly={channelWeekly} channelSkuWeekly={channelSkuWeekly} isReadOnly={isReadOnly}/>}
-        {tab==='insight' && <SlowMovingPanel skuMaster={sortedSkuMaster} skuWeeks={skuWeeks} skuMetrics={skuMetrics} channelSkuWeekly={channelSkuWeekly} supply={supply} isReadOnly={isReadOnly}/>}
 
 
 
@@ -2247,21 +2195,19 @@ function Dashboard(){
 
 
 
-        {tab==='profit' && <ProfitView cost={cost} setCost={setCost} supply={supply} setSupply={setSupply} skuWeeks={skuWeeks} skuMaster={sortedSkuMaster} opRate={opRate} setOpRate={setOpRate} isReadOnly={isReadOnly} ctrl={ctrl} />}
-        {tab==='profit' && <ChannelProfitPanel channelWeekly={channelWeekly} channelSkuWeekly={channelSkuWeekly} skuMaster={sortedSkuMaster} skuWeeks={skuWeeks} cost={cost} supply={supply} opRate={opRate} isReadOnly={isReadOnly} />}
+        {tab==='profit' && <ProfitView cost={cost} setCost={setCost} supply={supply} setSupply={setSupply} skuWeeks={skuWeeks} skuMaster={sortedSkuMaster} opRate={opRate} setOpRate={setOpRate} isReadOnly={isReadOnly} />}
 
 
 
         {tab==='price' && <PriceCtrlView ctrl={ctrl} setCtrl={setCtrl} skuCode={skuCode} setSkuCode={setSkuCode} skuMetrics={skuMetrics} skuWeeks={skuWeeks} skuMaster={sortedSkuMaster} isReadOnly={isReadOnly} />}
 
-        <BatchUploadModal open={showUploadSku} onClose={()=>setShowUploadSku(false)} mode="sku" onApply={applySkuUpload} onPreview={(rows,m)=>previewUpload('sku',rows,m)} skuMaster={skuMaster}/>
-        <BatchUploadModal open={showUploadChannel} onClose={()=>setShowUploadChannel(false)} mode="channel" onApply={applyChannelUpload} onPreview={(rows,m)=>previewUpload('channel',rows,m)} skuMaster={skuMaster}/>
 
+        {/* 在线仅阅读版：BatchUploadModal / SkuManagerModal / PasswordSetting / GistSyncModal 等上传与编辑弹窗已物理移除 */}
         <div className="flex items-start gap-2 text-xs text-slate-400 px-1 pb-4">
 
           <Info className="w-3.5 h-3.5 mt-0.5 shrink-0"/>
 
-          <span>{hasRealData?'已加载真实数据。':'当前为演示数据。'}口径与你的总表公式一致。库销比(净)已剔除当周入库；滚动周转=近4周售出÷((窗口期初+期末)/2)；倒算均价=GMV÷售出件数。成本/控价支持批量上传（覆盖更新）。</span>
+          <span>数据由本地可编辑版维护并通过 Gist 同步推送；本页面为仅阅读版本，不提供任何编辑与上传入口。</span>
 
         </div>
 
@@ -2274,9 +2220,6 @@ function Dashboard(){
         
 
         {showTotalTrend && <TotalTrendModal data={totalTrendData} mode={showTotalTrend} onClose={()=>setShowTotalTrend(null)}/>}
-        {showSkuManager && <SkuManagerModal skuMaster={skuMaster} setSkuMaster={setSkuMaster} regenerateAll={regenerateAll} onClose={()=>setShowSkuManager(false)}/>}
-        {showPassSetting && <PasswordSetting current={safeStorage.getItem('zhaofeng_password')} onSave={(val)=>{safeStorage.setItem('zhaofeng_password',val); setUnlocked(false);}} onClose={()=>setShowPassSetting(false)}/>}
-        {showGistSync && <GistSyncModal data={{skuMaster,skuWeeks,channelWeekly,channelSkuWeekly,cost,supply,ctrl,PERIODS,activities,opRate,dataCoverage,importHistory,qualityIgnores,schemaVersion:SCHEMA_VERSION,datasetId:DATASET_ID,version:'v3.8',exportedAt:Date.now()}} onLoad={loadDataFromJson} onClose={()=>setShowGistSync(false)}/>}
 
         
 
@@ -4236,58 +4179,710 @@ function InsightView({ skuMaster, skuWeeks, skuMetrics, channelWeekly, channelSk
 
 
 
-function StockGmvTrendModal({ data, onClose }) {
-  const lastPt = data.length ? data[data.length-1] : null;
-  const diff = lastPt ? lastPt.actual - lastPt.ctrl : 0;
+// ===== NYP_PURE_LOGIC_START =====
+// 明年批采毛利测算：纯函数内核（不含 JSX、不写全局状态，可独立单测）
+const NYP_ALIASES = {
+  code: ['商品编码','sku编码','编码','货号','商品代码','sku','code'],
+  name: ['商品名称','名称','品名','商品','name'],
+  qty: ['件数','数量','供货量','销量','预估件数','明年件数','批采量','采购量','qty','quantity'],
+  sp: ['批采价','调整后批采价','供货价','新批采价','明年批采价','价格','单价','supply','price'],
+  cost: ['成本','单位成本','成本价','明年成本','cost'],
+};
+
+function nypNormHeader(h){
+  return String(h??'').replace(/\uFEFF/g,'').replace(/\s+/g,'').toLowerCase();
+}
+
+function nypHalfWidth(s){
+  return String(s??'').replace(/[\uFF01-\uFF5E]/g, ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/\u3000/g,' ').trim();
+}
+
+function nypCleanNumStr(s){
+  return nypHalfWidth(s).replace(/[¥￥,\s]/g,'');
+}
+
+function nypToStrictNum(v){
+  if(v===null||v===undefined||v==='') return null;
+  const n=Number(v);
+  return Number.isFinite(n)?n:null;
+}
+
+function nypParseQty(v){
+  const raw=nypCleanNumStr(v);
+  if(!raw) return {ok:false,msg:'件数为空（必填）'};
+  if(raw.startsWith('-')) return {ok:false,msg:'件数为负数（不支持）'};
+  if(!/^\d+$/.test(raw)) return {ok:false,msg:'件数须为非负整数（当前：'+v+'）'};
+  const n=Number(raw);
+  if(!Number.isSafeInteger(n)) return {ok:false,msg:'件数超出安全整数范围'};
+  return {ok:true,value:n};
+}
+
+function nypParseMoney(v,label){
+  const raw=nypCleanNumStr(v);
+  if(!raw) return {ok:false,empty:true,msg:label+'为空'};
+  if(!/^\d+(\.\d+)?$/.test(raw)) return {ok:false,msg:label+'不是合法非负数字（当前：'+v+'）'};
+  const n=Number(raw);
+  return Number.isFinite(n)?{ok:true,value:n}:{ok:false,msg:label+'数值无效'};
+}
+
+function nypMatchHeader(headerRow){
+  const norm=(headerRow||[]).map(nypNormHeader);
+  const findCols=(aliases,allowIncludes)=>{
+    const out=[];
+    const exact=[]; aliases.forEach(a=>{const na=nypNormHeader(a); norm.forEach((h,i)=>{if(h===na&&!exact.includes(i))exact.push(i);});});
+    if(exact.length) return exact;
+    if(!allowIncludes) return out;
+    aliases.forEach(a=>{const na=nypNormHeader(a); norm.forEach((h,i)=>{if(h&&h.includes(na)&&!out.includes(i))out.push(i);});});
+    return out;
+  };
+  const cols={};
+  for(const k of Object.keys(NYP_ALIASES)) cols[k]=findCols(NYP_ALIASES[k], true);
+  const warnings=[];
+  if(cols.code.length===0) return {ok:false,error:'未找到「商品编码」列（支持表头：商品编码 / SKU编码 / 编码 / code）'};
+  if(cols.qty.length===0) return {ok:false,error:'未找到「件数」列（支持表头：件数 / 数量 / 供货量 / 销量 / 预估件数）'};
+  if(cols.code.length>1||cols.qty.length>1) return {ok:false,error:'表头存在歧义：匹配到多个商品编码列（'+cols.code.length+' 个）或件数列（'+cols.qty.length+' 个），请各只保留一列后重传'};
+  for(const k of ['name','sp','cost']){
+    if(cols[k].length>1) warnings.push('检测到多个可选「'+({name:'商品名称',sp:'批采价',cost:'成本'})[k]+'」相关列，已取第 '+(cols[k][0]+1)+' 列（'+headerRow[cols[k][0]]+'）');
+  }
+  return {ok:true, colCode:cols.code[0], colQty:cols.qty[0], colName:cols.name[0]??-1, colSp:cols.sp[0]??-1, colCost:cols.cost[0]??-1, warnings};
+}
+
+function nypParseScenarioCsv(text, ctx){
+  const {skuMaster, cost} = ctx;
+  if(text==null || !String(text).trim()) return {ok:false,error:'文件为空，请使用模板或填入数据后重传'};
+  const parsed=parseCSVRobust(text);
+  if(!parsed.ok) return {ok:false,error:(parsed.errors||[]).map(e=>e.msg).join('；')||'CSV 解析失败'};
+  const rows=parsed.rows, lines=parsed.rowLines;
+  if(rows.length<2) return {ok:false,error:'CSV 只有表头、没有数据行'};
+  if(rows.length-1>CSV_MAX_ROWS) return {ok:false,error:'数据行数超过上限 '+CSV_MAX_ROWS+' 行，请拆分后导入'};
+  const hm=nypMatchHeader(rows[0]);
+  if(!hm.ok) return {ok:false,error:hm.error};
+
+  const byCode=new Map();
+  (skuMaster||[]).forEach(s=>{ byCode.set(String(s.code),s); });
+  const stripMap=new Map(), stripConflict=new Set();
+  (skuMaster||[]).forEach(s=>{
+    const c=String(s.code);
+    if(/^\d+$/.test(c)){
+      const st=c.replace(/^0+/,'')||'0';
+      if(stripMap.has(st) && stripMap.get(st)!==c) stripConflict.add(st);
+      else stripMap.set(st,c);
+    }
+  });
+  stripConflict.forEach(k=>stripMap.delete(k));
+
+  const seen=new Map(), dups=[];
+  const validRows=[], errors=[];
+  for(let r=1;r<rows.length;r++){
+    const row=rows[r], line=lines[r]??(r+1);
+    const rawCode=nypHalfWidth(row[hm.colCode]??'').replace(/[\u200B-\u200D\uFEFF]/g,'');
+    const rawQtyStr=String(row[hm.colQty]??'').trim();
+    const rawQtyClean=nypCleanNumStr(rawQtyStr);
+    const rawQtyNum=/^\d+(\.\d+)?$/.test(rawQtyClean)?Number(rawQtyClean):0;
+    if(!rawCode){ errors.push({line,code:'（空）',rawQty:rawQtyNum,reason:'商品编码为空'}); continue; }
+    let masterCode=null;
+    if(byCode.has(rawCode)) masterCode=rawCode;
+    else if(/^\d+$/.test(rawCode)){
+      const st=rawCode.replace(/^0+/,'')||'0';
+      if(stripMap.has(st)) masterCode=stripMap.get(st);
+    }
+    const dedupKey=masterCode||rawCode;
+    if(seen.has(dedupKey)){ dups.push({code:dedupKey,line,firstLine:seen.get(dedupKey)}); continue; }
+    seen.set(dedupKey,line);
+
+    const qR=nypParseQty(rawQtyStr);
+    if(!qR.ok){ errors.push({line,code:rawCode,rawQty:rawQtyNum,reason:qR.msg}); continue; }
+
+    const mObj=masterCode?byCode.get(masterCode):null;
+    const csvName=hm.colName>=0?nypHalfWidth(row[hm.colName]??''):'';
+    const name=mObj?(mObj.name||csvName||rawCode):(csvName||('新品 '+rawCode));
+
+    const csvSpStr=hm.colSp>=0?String(row[hm.colSp]??'').trim():'';
+    let spManual=null;
+    if(csvSpStr!==''){
+      const spR=nypParseMoney(csvSpStr,'批采价');
+      if(!spR.ok){ errors.push({line,code:rawCode,rawQty:qR.value,reason:spR.msg}); continue; }
+      if(spR.value<=0){ errors.push({line,code:rawCode,rawQty:qR.value,reason:'批采价须大于 0（如需不批采请将件数填 0）'}); continue; }
+      spManual=spR.value;
+    }
+
+    const csvCostStr=hm.colCost>=0?String(row[hm.colCost]??'').trim():'';
+    let costVal=null;
+    if(csvCostStr!==''){
+      const cR=nypParseMoney(csvCostStr,'成本');
+      if(!cR.ok){ errors.push({line,code:rawCode,rawQty:qR.value,reason:cR.msg}); continue; }
+      costVal=cR.value;
+    } else {
+      costVal=mObj?toMetricNumber(cost[masterCode]):null;
+    }
+    if(costVal===null||costVal<0){
+      errors.push({line,code:rawCode,rawQty:qR.value,reason:mObj?'系统成本缺失且 CSV 未提供有效成本':'新品不在 SKU 主数据中，CSV 必须提供有效成本'});
+      continue;
+    }
+    if(spManual===null && !mObj){
+      errors.push({line,code:rawCode,rawQty:qR.value,reason:'新品不在 SKU 主数据中，无法回退批采价，CSV 必须提供批采价'});
+      continue;
+    }
+
+    validRows.push({code:dedupKey,name,isNew:!mObj,qty:qR.value,spManual,costVal,line});
+  }
+
+  if(dups.length){
+    return {ok:false,error:'发现 '+dups.length+' 处重复商品编码，已整文件拒绝导入（原表格保持不变）。请先在 CSV 中合并件数或去重。',dups,warnings:hm.warnings};
+  }
+  if(validRows.length===0){
+    return {ok:false,error:'没有通过校验的有效数据行（共 '+errors.length+' 行异常）',errors,warnings:hm.warnings};
+  }
+  return {ok:true,rows:validRows,errors,warnings:hm.warnings,totalDataRows:rows.length-1};
+}
+
+function nypComputeScenario(opts){
+  const {mode, growthPct, csvRows, unlistedMode, csvPeriodMode, skuMaster, cost, supply, skuWeeks, periods} = opts;
+  const x=toMetricNumber(growthPct);
+  if(x===null||x<=-100) return {ok:false,error:'批采价增长幅度须为大于 -100 的有限数字（超过 -100 会导致批采价为负）'};
+  const N=(periods&&periods.length)?periods.length:1;
+  const K=52/N;
+
+  const q0Map=new Map();
+  (skuMaster||[]).forEach(s=>{
+    const arr=skuWeeks[s.code]||[];
+    q0Map.set(s.code, arr.reduce((a,w)=>a+((w&&w.sales)||0),0));
+  });
+
+  const masterValid=new Map(), excludedMaster=[];
+  (skuMaster||[]).forEach(s=>{
+    const p0=toMetricNumber(supply[s.code]), c0=toMetricNumber(cost[s.code]);
+    const q0=q0Map.get(s.code)||0;
+    if(p0!==null && p0>0 && c0!==null && c0>=0) masterValid.set(s.code,{p0,c0,q0,name:s.name});
+    else excludedMaster.push({code:s.code,name:s.name,q0,reason:p0===null||p0<=0?'缺有效批采价':'缺有效成本'});
+  });
+
+  // 最近一周单周口径（与 ProfitView 本周卡片公式完全一致：(sp−c)×wkSales / sp×wkSales）
+  const lastIdx=Math.max(0,(periods?periods.length:1)-1);
+  let lastWeekG=0,lastWeekR=0;
+  (skuMaster||[]).forEach(s=>{
+    const sp=+supply[s.code]||0, c=+cost[s.code]||0;
+    const wsl=skuWeeks[s.code]?.[lastIdx]?.sales||0;
+    lastWeekG+=(sp-c)*wsl; lastWeekR+=sp*wsl;
+  });
+
+  // 今年实际锚点（不受沙盘参数影响）：所有价格成本有效 SKU 的今年累计
+  let g0Full=0,r0Full=0,q0Full=0;
+  masterValid.forEach(v=>{ g0Full+=(v.p0-v.c0)*v.q0; r0Full+=v.p0*v.q0; q0Full+=v.q0; });
+  const m0Full=r0Full>0?g0Full/r0Full*100:null;
+
+  const items=[];       // 参与 U 域计算的 SKU
+  const invalidSkus=[]; // 表格输入无效而同域剔除的 SKU
+  let csvCodesSet=new Set();
+  let periodTag='', g1PeriodTag='';
+
+  if(mode==='year'){
+    periodTag='同今年 '+N+' 周口径（件数同今年）';
+    g1PeriodTag='明年（'+N+' 周同口径件数）';
+    masterValid.forEach((v,code)=>{
+      const p1=v.p0*(1+x/100);
+      items.push({code,name:v.name,isNew:false,inCsv:false,p0:v.p0,c0:v.c0,q0:v.q0,q0b:v.q0,q1:v.q0,p1,c1:v.c0,priceSource:'统一涨幅',spManual:null,costInput:v.c0,qtyInput:v.q0});
+    });
+  } else {
+    const annual=csvPeriodMode==='annual';
+    const kq=annual?K:1;
+    periodTag=annual?('明年全年口径（今年基准按 ×52/'+N+' 线性年化）'):('同今年 '+N+' 周周期口径');
+    g1PeriodTag=annual?'明年全年（CSV 件数）':'同今年 '+N+' 周（CSV 件数）';
+    csvCodesSet=new Set((csvRows||[]).map(r=>r.code));
+
+    (csvRows||[]).forEach(r=>{
+      const mv=masterValid.get(r.code);
+      const p0=mv?mv.p0:(toMetricNumber(supply[r.code])??0);
+      const c0=mv?mv.c0:0;
+      const q0=q0Map.has(r.code)?(q0Map.get(r.code)||0):0;
+      const q0b=q0*kq;
+      const qty=nypToStrictNum(r.qty);
+      const c1=nypToStrictNum(r.costVal);
+      let p1=null, src='';
+      if(r.spManual!==null && r.spManual!==undefined && r.spManual!==''){
+        const sm=nypToStrictNum(r.spManual);
+        p1=(sm!==null&&sm>0)?sm:NaN;
+        src='行内调整价';
+      } else {
+        p1=(mv)?(mv.p0*(1+x/100)):NaN;
+        src='回退统一涨幅';
+      }
+      let invalidReason='';
+      if(qty===null||qty<0) invalidReason='件数输入无效（需为 ≥0 数字）';
+      else if(p1===null||!Number.isFinite(p1)||p1<=0) invalidReason=(src==='回退统一涨幅')?'回退批采价 ≤ 0 或今年无批采价可回退（请填行内批采价或调高涨幅）':'批采价输入无效（须 > 0）';
+      else if(c1===null||c1<0) invalidReason='成本输入无效（需为 ≥0 数字）';
+
+      if(invalidReason){
+        invalidSkus.push({code:r.code,name:r.name,reason:invalidReason});
+        return;
+      }
+      items.push({code:r.code,name:r.name,isNew:!!r.isNew&&!mv,inCsv:true,p0,c0,q0,q0b,q1:qty,p1,c1,priceSource:src,spManual:(r.spManual===undefined?null:r.spManual),costInput:c1,qtyInput:r.qty});
+    });
+
+    (skuMaster||[]).forEach(s=>{
+      if(csvCodesSet.has(s.code)) return;
+      const mv=masterValid.get(s.code);
+      if(!mv) return;
+      if(unlistedMode==='keep'){
+        items.push({code:s.code,name:s.name,isNew:false,inCsv:false,p0:mv.p0,c0:mv.c0,q0:mv.q0,q0b:mv.q0*kq,q1:mv.q0*kq,p1:mv.p0,c1:mv.c0,priceSource:'未列出·沿用今年',spManual:null,costInput:mv.c0,qtyInput:mv.q0*kq});
+      } else {
+        items.push({code:s.code,name:s.name,isNew:false,inCsv:false,p0:mv.p0,c0:mv.c0,q0:mv.q0,q0b:mv.q0*kq,q1:0,p1:mv.p0,c1:mv.c0,priceSource:'未列出·按0计',spManual:null,costInput:mv.c0,qtyInput:0});
+      }
+    });
+  }
+
+  let gBase=0,rBase=0,g1=0,r1=0,q0bTotal=0,q1Total=0;
+  const bridge={newEff:0,exitEff:0,qtyEff:0,priceEff:0,costEff:0};
+  let g0Scope=0,r0Scope=0,g1Scope=0,r1Scope=0;
+
+  items.forEach(it=>{
+    const g0=(it.q0b>0)?(it.p0-it.c0)*it.q0b:0;
+    const r0=(it.q0b>0)?it.p0*it.q0b:0;
+    const gg1=(it.p1-it.c1)*it.q1;
+    const rr1=it.p1*it.q1;
+    it.g0=g0; it.r0=r0; it.g1=gg1; it.r1=rr1; it.dg=gg1-g0; it.unit1=it.p1-it.c1;
+    gBase+=g0; rBase+=r0; g1+=gg1; r1+=rr1; q0bTotal+=it.q0b; q1Total+=it.q1;
+
+    if(it.q0b===0){
+      if(it.q1>0) bridge.newEff+=gg1;
+    } else if(it.q1===0){
+      bridge.exitEff-=g0;
+    } else {
+      bridge.qtyEff+=(it.p0-it.c0)*(it.q1-it.q0b);
+      bridge.priceEff+=(it.p1-it.p0)*it.q1;
+      bridge.costEff+=-(it.c1-it.c0)*it.q1;
+    }
+
+    if(it.inCsv){ g0Scope+=g0; r0Scope+=r0; g1Scope+=gg1; r1Scope+=rr1; }
+  });
+
+  const bridgeSum=bridge.newEff+bridge.exitEff+bridge.qtyEff+bridge.priceEff+bridge.costEff;
+  const dG=g1-gBase;
+  const mBase=rBase>0?gBase/rBase*100:null;
+  const m1=r1>0?g1/r1*100:null;
+  const m0Scope=r0Scope>0?g0Scope/r0Scope*100:null;
+  const m1Scope=r1Scope>0?g1Scope/r1Scope*100:null;
+
+  // 明细默认按明年毛利降序
+  items.sort((a,b)=>b.g1-a.g1);
+
+  return {
+    ok:true, N, K, x,
+    periodTag, g1PeriodTag,
+    g0Full, r0Full, q0Full, m0Full,
+    lastWeekG, lastWeekR, lastWeekMargin: (lastWeekR>0?lastWeekG/lastWeekR*100:null),
+    gBase, rBase, mBase, g1, r1, m1, q0bTotal, q1Total,
+    dG, dGPct:gBase>0?dG/gBase*100:null,
+    dMpct:(m1!==null&&mBase!==null)?(m1-mBase):null,
+    g0Scope, r0Scope, m0Scope, g1Scope, r1Scope, m1Scope,
+    dGScope:g1Scope-g0Scope, dGPctScope:g0Scope>0?(g1Scope-g0Scope)/g0Scope*100:null,
+    scopeCount:items.filter(i=>i.inCsv).length,
+    unlistedCount:items.filter(i=>!i.inCsv).length,
+    bridge, bridgeSum, bridgeDiff:bridgeSum-dG, bridgeOk:Math.abs(bridgeSum-dG)<0.01,
+    items, excludedMaster, invalidSkus,
+    annualRef:{g0Ann:gBase*K, g1Ann:g1*K, r0Ann:rBase*K, r1Ann:r1*K},
+    fallbackCount:items.filter(i=>i.priceSource==='回退统一涨幅').length,
+    manualCount:items.filter(i=>i.priceSource==='行内调整价').length,
+  };
+}
+// ===== NYP_PURE_LOGIC_END =====
+
+function NextYearProfitSimulator({cost, supply, skuWeeks, skuMaster, periods}){
+  const [mode,setMode]=useState('year');
+  const [growthInput,setGrowthInput]=useState('5');
+  const [csvRows,setCsvRows]=useState([]);
+  const [csvFileName,setCsvFileName]=useState('');
+  const [importErrors,setImportErrors]=useState([]);
+  const [importWarnings,setImportWarnings]=useState([]);
+  const [importFatal,setImportFatal]=useState('');
+  const [importDups,setImportDups]=useState([]);
+  const [unlistedMode,setUnlistedMode]=useState('zero');
+  const [csvPeriodMode,setCsvPeriodMode]=useState('annual');
+  const [filterText,setFilterText]=useState('');
+  const [showAllErr,setShowAllErr]=useState(false);
+  const fileRef=useRef(null);
+
+  const growthNum=toMetricNumber(growthInput);
+  const result=useMemo(()=>nypComputeScenario({
+    mode, growthPct:growthInput, csvRows, unlistedMode, csvPeriodMode,
+    skuMaster, cost, supply, skuWeeks, periods
+  }),[mode,growthInput,csvRows,unlistedMode,csvPeriodMode,skuMaster,cost,supply,skuWeeks,periods]);
+
+  const nWeeks=(periods&&periods.length)?periods.length:0;
+  const firstP=periods&&periods[0]?periods[0].id:'';
+  const lastP=periods&&periods.length?periods[periods.length-1].id:'';
+  const hasCalc=!!(result&&result.ok);
+  const showRes=hasCalc&&(mode==='year'||csvRows.length>0);
+  const r=showRes?result:null;
+
+  const moneyExact=v=>{
+    const n=toMetricNumber(v);
+    if(n===null) return '—';
+    return (n<0?'-':'')+'¥'+Math.abs(n).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  };
+  const signedMoneyExact=v=>{
+    const n=toMetricNumber(v);
+    if(n===null) return '—';
+    return (n>0?'+':n<0?'-':'')+'¥'+Math.abs(n).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+  };
+  const signedPct=v=>{
+    const n=toMetricNumber(v);
+    if(n===null) return '不适用';
+    return (n>0?'+':'')+n.toFixed(2)+'%';
+  };
+  const toneCls=v=>(v>0.0001?'text-emerald-700':v<-0.0001?'text-rose-600':'text-slate-700');
+
+  const updateCsvRow=(code,patch)=>{
+    setCsvRows(prev=>prev.map(row=>row.code===code?{...row,...patch}:row));
+  };
+
+  const applyInitFromYear=()=>{
+    const rows=(skuMaster||[]).map(s=>{
+      const arr=skuWeeks[s.code]||[];
+      const q0=arr.reduce((a,w)=>a+((w&&w.sales)||0),0);
+      return {code:s.code,name:s.name,isNew:false,qty:q0,spManual:null,costVal:toMetricNumber(cost[s.code])||0,line:0};
+    });
+    setCsvRows(rows);
+    setCsvFileName('（未上传文件：以今年结构初始化）');
+    setImportErrors([]); setImportFatal(''); setImportDups([]); setImportWarnings([]);
+  };
+
+  const handleCsvFile=e=>{
+    const file=e.target.files&&e.target.files[0];
+    e.target.value='';
+    if(!file) return;
+    const reader=new FileReader();
+    reader.onload=()=>{
+      try{
+        const buf=new Uint8Array(reader.result);
+        let text;
+        const bom=buf.length>=3&&buf[0]===0xEF&&buf[1]===0xBB&&buf[2]===0xBF;
+        if(bom) text=new TextDecoder('utf-8').decode(buf);
+        else { try{ text=new TextDecoder('utf-8',{fatal:true}).decode(buf); }catch(_){ text=new TextDecoder('gbk').decode(buf); } }
+        const res=nypParseScenarioCsv(text,{skuMaster,cost});
+        setImportWarnings(res.warnings||[]);
+        if(res.ok){
+          setCsvRows(res.rows);
+          setCsvFileName(file.name);
+          setImportErrors(res.errors||[]);
+          setImportFatal(''); setImportDups([]);
+        } else {
+          setImportFatal(res.error||'CSV 导入失败');
+          setImportDups(res.dups||[]);
+          setImportErrors(res.errors||[]);
+        }
+      }catch(err){
+        setImportFatal('文件读取失败：'+(err&&err.message?err.message:String(err)));
+      }
+    };
+    reader.onerror=()=>setImportFatal('文件读取失败，请重试');
+    reader.readAsArrayBuffer(file);
+  };
+
+  const downloadTemplate=()=>{
+    const head=['商品编码','商品名称','件数','批采价','成本'].map(csvEscape).join(',');
+    const lines=(skuMaster||[]).map(s=>{
+      const arr=skuWeeks[s.code]||[];
+      const q0=arr.reduce((a,w)=>a+((w&&w.sales)||0),0);
+      return [s.code,s.name,q0,(+supply[s.code]||0),(+cost[s.code]||0)].map(csvEscape).join(',');
+    });
+    downloadFile('明年批采毛利测算_模板.csv',[head,...lines].join('\r\n'),'text/csv;charset=utf-8');
+  };
+
+  const exportResultCsv=()=>{
+    if(!r) return;
+    const head=['商品编码','商品名称','明年件数口径','今年批采价','明年批采价','成本','今年基准件数','明年件数','今年基准毛利','明年预估毛利','毛利增减额','价格来源'].map(csvEscape).join(',');
+    const lines=r.items.map(it=>[
+      it.code,it.name,r.g1PeriodTag,
+      it.p0!==null?it.p0.toFixed(2):'',it.p1.toFixed(2),it.c1.toFixed(2),
+      it.q0b.toFixed(2),it.q1.toFixed(2),it.g0.toFixed(2),it.g1.toFixed(2),it.dg.toFixed(2),it.priceSource
+    ].map(csvEscape).join(','));
+    const fname='批采毛利测算_'+(mode==='year'?'今年结构':'自定义结构')+'_'+r.g1PeriodTag.replace(/[（）()\s]/g,'')+'.csv';
+    downloadFile(fname,[head,...lines].join('\r\n'),'text/csv;charset=utf-8');
+  };
+
+  const filteredItems=r?r.items.filter(it=>!filterText||String(it.name+' '+it.code).toLowerCase().includes(filterText.toLowerCase())):[];
+  const compMap=useMemo(()=>{const m=new Map(); if(r){ r.items.forEach(it=>m.set(it.code,it)); } return m;},[r]);
+  const invalidMap=useMemo(()=>{const m=new Map(); if(r){ r.invalidSkus.forEach(s=>m.set(s.code,s.reason)); } return m;},[r]);
+  const filteredCsvRows=csvRows.filter(row=>!filterText||String(row.name+' '+row.code).toLowerCase().includes(filterText.toLowerCase()));
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/40 p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl my-auto">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-          <h3 className="font-bold flex items-center gap-2"><BarChart3 className="w-5 h-5 text-teal-600"/> 每周库存金额趋势（期末库存 × 单价 · 双口径）</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="w-5 h-5"/></button>
+    <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/30 p-4 space-y-4" id="next-year-profit-sim">
+      <div className="bg-white rounded-xl border border-indigo-100 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-block w-1.5 h-5 rounded-full bg-indigo-500"/>
+          <h2 className="text-base font-bold text-indigo-900">明年批采毛利测算（沙盘模拟）</h2>
+          <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">本地模拟 · 不修改看板批采价/成本数据</span>
         </div>
-        <div className="p-5 space-y-4">
-          {lastPt && (
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="rounded-xl bg-teal-50 border border-teal-100 p-3">
-                <div className="text-xs text-teal-500 mb-1">最新周 · 实际售价口径</div>
-                <div className="text-lg font-bold text-teal-700">¥{fmtMoney(lastPt.actual)}</div>
+        <div className="flex items-center gap-2">
+          <button onClick={()=>setMode('year')} className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${mode==='year'?'bg-indigo-600 text-white':'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>按今年结构 + 统一涨幅</button>
+          <button onClick={()=>setMode('csv')} className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${mode==='csv'?'bg-indigo-600 text-white':'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>自定义 SKU 结构（CSV）</button>
+        </div>
+      </div>
+
+      {/* 今年实际锚点与口径说明 */}
+      <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 space-y-2 text-xs text-slate-600">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Info className="w-4 h-4 text-indigo-500"/>
+          <span>今年数据范围：<b>{firstP}</b> 周 ～ <b>{lastP}</b> 周，共 <b>{nWeeks}</b> 周（<span className="text-amber-700 font-medium">非完整 52 周自然年</span>）。口径：批采价 = 当前供货价 supply，件数 = 累计售出件数 sales，与上方「我方利润」口径一致；毛利 =（批采价 − 成本）× 件数，成本不变。</span>
+        </div>
+        {hasCalc&&(
+          <div className="flex items-center gap-x-5 gap-y-1 flex-wrap text-sm pt-1 border-t border-slate-100">
+            <span className="text-xs text-slate-400">今年实际累计（{nWeeks} 周）：</span>
+            <span>件数 <b className="tabular-nums">{fmtNum(result.q0Full)}</b></span>
+            <span>批采收入 <b className="tabular-nums">{moneyExact(result.r0Full)}</b></span>
+            <span>毛利 <b className="tabular-nums text-emerald-700">{moneyExact(result.g0Full)}</b></span>
+            <span>累计毛利率 <b className="tabular-nums">{result.m0Full!==null?result.m0Full.toFixed(2)+'%':'—'}</b></span>
+          </div>
+        )}
+      </div>
+
+      {/* 参数与上传区 */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-4">
+        <div className="flex items-end gap-3 flex-wrap">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{mode==='year'?'批采价统一增长幅度（%）':'统一批采价涨幅（%）· 未填批采价行按此回退'}</label>
+            <div className="flex items-center gap-1">
+              <input type="number" step="0.5" value={growthInput} onChange={e=>setGrowthInput(e.target.value)} className={`w-28 text-right border rounded-lg px-3 py-2 text-base font-bold tabular-nums ${growthNum===null||growthNum<=-100?'border-red-400 bg-red-50 text-red-600':'border-indigo-300 text-indigo-700'}`}/>
+              <span className="text-slate-500 font-medium">%</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 pb-1 flex-wrap">
+            {[0,3,5,8,10].map(v=>(
+              <button key={v} onClick={()=>setGrowthInput(String(v))} className={`px-2.5 py-1 rounded-md text-xs font-medium ${growthInput===String(v)?'bg-indigo-100 text-indigo-700 ring-1 ring-indigo-300':'bg-slate-50 text-slate-600 hover:bg-indigo-50'}`}>{v>0?'+'+v+'%':v+'%'}</button>
+            ))}
+          </div>
+          {(growthNum===null||growthNum<=-100)&&<div className="text-xs text-red-600 pb-2">请输入大于 -100 的涨幅（否则批采价 ≤ 0）</div>}
+          {mode==='csv'&&r&&<div className="text-xs text-slate-500 pb-2">当前 <b>{r.fallbackCount}</b> 行跟随统一涨幅回退，<b>{r.manualCount}</b> 行使用单独填写的批采价</div>}
+        </div>
+
+        {mode==='csv'&&(
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={handleCsvFile} className="hidden"/>
+              <button onClick={()=>fileRef.current&&fileRef.current.click()} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"><Upload className="w-3.5 h-3.5"/>上传自定义 CSV</button>
+              <button onClick={downloadTemplate} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-100"><Download className="w-3.5 h-3.5"/>下载模板（含今年数据）</button>
+              <button onClick={applyInitFromYear} className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50"><FileSpreadsheet className="w-3.5 h-3.5"/>以今年结构初始化表格</button>
+              {csvRows.length>0&&<button onClick={()=>{setCsvRows([]);setCsvFileName('');setImportErrors([]);}} className="text-xs text-slate-500 hover:text-red-600 underline">清空表格</button>}
+              <span className="text-xs text-slate-500">{csvFileName&&csvRows.length>0?('当前：'+csvFileName+'（'+csvRows.length+' 行）'):'CSV 必填列：商品编码、件数；可选列：批采价、成本（留空用今年批采价×(1+涨幅) 与系统成本）'}</span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+              <div className="bg-white rounded-lg border border-slate-200 px-3 py-2 space-y-1">
+                <div className="font-semibold text-slate-700 mb-1">CSV 里「件数」代表的周期（决定与哪段今年基准对比）</div>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="nypCsvPeriod" checked={csvPeriodMode==='annual'} onChange={()=>setCsvPeriodMode('annual')}/><span>明年全年件数（今年基准按 ×52/{nWeeks} 年化到 52 周对比）</span></label>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="nypCsvPeriod" checked={csvPeriodMode==='same'} onChange={()=>setCsvPeriodMode('same')}/><span>与今年相同的 {nWeeks} 周周期件数（直接与今年累计对比）</span></label>
               </div>
-              <div className="rounded-xl bg-red-50 border border-red-100 p-3">
-                <div className="text-xs text-red-500 mb-1">最新周 · 控价口径</div>
-                <div className="text-lg font-bold text-red-600">¥{fmtMoney(lastPt.ctrl)}</div>
+              <div className="bg-white rounded-lg border border-slate-200 px-3 py-2 space-y-1">
+                <div className="font-semibold text-slate-700 mb-1">未出现在 CSV / 表格中的今年 SKU 如何处理</div>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="nypUnlisted" checked={unlistedMode==='zero'} onChange={()=>setUnlistedMode('zero')}/><span>明年件数按 0 计（把 CSV 视为明年的完整 SKU 结构）</span></label>
+                <label className="flex items-center gap-2 cursor-pointer"><input type="radio" name="nypUnlisted" checked={unlistedMode==='keep'} onChange={()=>setUnlistedMode('keep')}/><span>沿用今年件数水平与批采价（只调整 CSV 内 SKU，其余维持今年）</span></label>
               </div>
-              <div className={`rounded-xl border p-3 ${diff<0?'bg-red-50 border-red-200':'bg-slate-50 border-slate-200'}`}>
-                <div className="text-xs text-slate-500 mb-1">两口径差额（实际-控价）</div>
-                <div className={`text-lg font-bold ${diff<0?'text-red-600':'text-slate-700'}`}>{diff>=0?'+':''}¥{fmtMoney(diff)}</div>
+            </div>
+
+            {importWarnings.length>0&&<div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{importWarnings.map((w,i)=><div key={i}>提示：{w}</div>)}</div>}
+            {importFatal&&(
+              <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 space-y-1">
+                <div className="font-semibold">导入未生效：{importFatal}</div>
+                {importDups.length>0&&<div>重复明细：{importDups.slice(0,20).map(d=>`${d.code}（第${d.firstLine}行、第${d.line}行）`).join('；')}{importDups.length>20?' 等':''}</div>}
               </div>
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
-                <div className="text-xs text-slate-500 mb-1">最新周 · 期末库存件数</div>
-                <div className="text-lg font-bold text-slate-700">{fmtNum(lastPt.qty)}</div>
+            )}
+            {importErrors.length>0&&(
+              <div className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${importErrors.length>0?'bg-amber-50 border-amber-200 text-amber-800':'bg-slate-50 border-slate-200 text-slate-600'}`}>
+                <div className="font-semibold flex items-center justify-between">
+                  <span>{importErrors.length} 行在导入时未通过校验、未进入表格（原始件数合计约 {fmtNum(importErrors.reduce((a,e)=>a+(e.rawQty||0),0))} 件），以下有效行已计入</span>
+                  {importErrors.length>10&&<button onClick={()=>setShowAllErr(!showAllErr)} className="text-indigo-600 underline">{showAllErr?'收起':'展开全部'}</button>}
+                </div>
+                <div className="max-h-40 overflow-y-auto space-y-0.5">
+                  {(showAllErr?importErrors:importErrors.slice(0,10)).map((e,i)=><div key={i} className="tabular-nums">第 {e.line} 行 · {e.code}：{e.reason}</div>)}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!hasCalc&&(
+          <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">参数有误：{result.error}</div>
+        )}
+        {hasCalc&&mode==='csv'&&csvRows.length===0&&(
+          <div className="rounded-lg bg-slate-50 border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">上传 CSV 或点击「以今年结构初始化表格」后，即可在下方逐行填写件数和调整后批采价进行测算。</div>
+        )}
+      </div>
+
+      {r&&(
+        <div className="space-y-4">
+          {r.excludedMaster.length>0&&(
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+              {r.excludedMaster.length} 个今年 SKU 因缺成本或批采价未纳入两侧计算（保证同比同范围）：{r.excludedMaster.map(e=>`${e.name}(${e.code})`).slice(0,8).join('、')}{r.excludedMaster.length>8?' 等':''}
+            </div>
+          )}
+          {mode==='csv'&&r.invalidSkus.length>0&&(
+            <div className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-2 text-xs text-amber-800">
+              <b>{r.invalidSkus.length}</b> 行因输入无效被<b>临时同域剔除</b>（今年基准与明年测算均不含这些 SKU，不影响桥接闭合）：{r.invalidSkus.slice(0,8).map(s=>`${s.name}（${s.reason}）`).join('；')}{r.invalidSkus.length>8?' 等':''}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2 flex-wrap text-xs">
+            <span className="px-2.5 py-1 rounded-full bg-indigo-600 text-white font-medium">主结果口径：{r.g1PeriodTag}</span>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-indigo-200 text-indigo-700">对比基准：{r.periodTag}</span>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white rounded-xl border border-indigo-200 p-4">
+              <div className="text-xs text-slate-500">明年预估批采毛利</div>
+              <div className="mt-1 text-2xl font-bold tabular-nums text-indigo-700">{moneyExact(r.g1)}</div>
+              <div className="mt-1 text-xs text-slate-500">批采收入 {moneyExact(r.r1)} · 毛利率 {r.m1!==null?r.m1.toFixed(2)+'%':'—'}</div>
+            </div>
+            <div className={`rounded-xl border bg-white p-4 ${r.dG>=0?'border-emerald-200':'border-rose-200'}`}>
+              <div className="text-xs text-slate-500">相对今年基准毛利增减</div>
+              <div className={`mt-1 text-2xl font-bold tabular-nums ${toneCls(r.dG)}`}>{signedMoneyExact(r.dG)}</div>
+              <div className="mt-1 text-xs text-slate-500">变化幅度 <b className={toneCls(r.dG)}>{signedPct(r.dGPct)}</b> · 基准 {moneyExact(r.gBase)}</div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="text-xs text-slate-500">毛利率变化（对比今年累计基准）</div>
+              <div className={`mt-1 text-2xl font-bold tabular-nums ${toneCls(r.dMpct)}`}>{r.dMpct===null?'—':(r.dMpct>0?'+':'')+r.dMpct.toFixed(2)}<span className="text-xs font-normal ml-1">{r.dMpct===null?'':'个百分点'}</span></div>
+              <div className="mt-1 text-xs text-slate-500">{r.mBase!==null?r.mBase.toFixed(2)+'%':'—'} → {r.m1!==null?r.m1.toFixed(2)+'%':'—'}</div>
+              <div className="mt-1 text-[11px] leading-snug text-slate-400">参照：最近一周单周毛利率 {r.lastWeekMargin!==null?r.lastWeekMargin.toFixed(2)+'%':'—'}（上方「本周毛利率」口径，受单周 SKU 结构影响，不作累计基准）</div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <div className="text-xs text-slate-500">件数总量对比</div>
+              <div className="mt-1 text-2xl font-bold tabular-nums">{fmtNum(r.q1Total)}</div>
+              <div className="mt-1 text-xs text-slate-500">今年基准 {fmtNum(r.q0bTotal)} 件（{r.q0bTotal>0?((r.q1Total-r.q0bTotal)/r.q0bTotal*100).toFixed(1)+'%':'—'}）</div>
+            </div>
+          </div>
+
+          {mode==='year'&&(
+            <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 text-xs text-slate-600 flex items-center justify-between gap-4 flex-wrap">
+              <div><span className="font-semibold text-slate-700">52 周年化全年参考</span>（×52/{nWeeks} = ×{(52/nWeeks).toFixed(3)} 线性折算，<span className="text-amber-700">未做季节性调整</span>，缺 Q1 及 12 月数据）：</div>
+              <div className="flex items-center gap-4 flex-wrap tabular-nums text-sm">
+                <span>今年年化 <b>{moneyExact(r.annualRef.g0Ann)}</b></span>
+                <span>→</span>
+                <span>明年年化 <b className="text-indigo-700">{moneyExact(r.annualRef.g1Ann)}</b></span>
+                <span className={`font-bold ${toneCls(r.dG)}`}>（{signedMoneyExact(r.dG*r.K)}，幅度同为 {signedPct(r.dGPct)}）</span>
               </div>
             </div>
           )}
-          <div className="h-72 w-full">
-            <ResponsiveContainer>
-              <LineChart data={data} margin={{top:5,right:10,left:0,bottom:0}}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9"/>
-                <XAxis dataKey="label" tick={{fontSize:12,fill:'#94a3b8'}}/>
-                <YAxis tick={{fontSize:12,fill:'#94a3b8'}} tickFormatter={v=>(v/10000).toFixed(0)+'万'}/>
-                <Tooltip formatter={v=>'¥'+fmtMoney(v)}/>
-                <Legend/>
-                <Line name="实际售价口径（当周GMV÷销量）" dataKey="actual" stroke="#0d9488" strokeWidth={2} dot={{r:2}}/>
-                <Line name="控价口径（公域控价）" dataKey="ctrl" stroke="#dc2626" strokeWidth={2} strokeDasharray="5 4" dot={false}/>
-              </LineChart>
-            </ResponsiveContainer>
+
+          {mode==='csv'&&(
+            <div className="bg-white rounded-xl border border-indigo-200 p-4 space-y-2">
+              <div className="text-xs font-semibold text-indigo-900">双基准对照（避免“只上传部分 SKU”或“未列出 SKU 退出”导致误读）</div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-lg border border-slate-200 p-3 space-y-1">
+                  <div className="font-semibold text-slate-700">① 整盘口径：明年全部参与 SKU vs 今年全部 SKU 基准</div>
+                  <div>明年毛利 {moneyExact(r.g1)} vs 今年基准 {moneyExact(r.gBase)}</div>
+                  <div>增减 <b className={toneCls(r.dG)}>{signedMoneyExact(r.dG)}（{signedPct(r.dGPct)}）</b> · 含未列出 SKU 按所选规则处理的影响</div>
+                </div>
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 space-y-1">
+                  <div className="font-semibold text-indigo-900">② 同范围口径：只看本次表格覆盖的 {r.scopeCount} 个 SKU 本身</div>
+                  <div>这些 SKU 明年 {moneyExact(r.g1Scope)} vs 今年基准 {moneyExact(r.g0Scope)}</div>
+                  <div>增减 <b className={toneCls(r.dGScope)}>{signedMoneyExact(r.dGScope)}（{signedPct(r.dGPctScope)}）</b> · 毛利率 {r.m0Scope!==null?r.m0Scope.toFixed(2)+'%':'—'} → {r.m1Scope!==null?r.m1Scope.toFixed(2)+'%':'—'}</div>
+                </div>
+              </div>
+              <div className="text-xs text-slate-400">若选「未列出 SKU 沿用今年」，未列出部分件数与价格不变、增减为 0，两个口径的差异主要来自新品/回退；若选「未列出按 0 计」，口径①还包含未列出 SKU 退出的影响。</div>
+            </div>
+          )}
+
+          {/* 桥接分解 */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="text-sm font-semibold text-slate-800">毛利增减来源拆解（相对上方「今年基准毛利」，单位：元）</div>
+              <span className={`text-xs px-2 py-0.5 rounded-full ${r.bridgeOk?'bg-emerald-50 text-emerald-700':'bg-red-50 text-red-600'}`}>{r.bridgeOk?'✓ 桥接闭合（各项之和 = 毛利总增减）':'桥接未闭合，差额 '+r.bridgeDiff.toFixed(2)}</span>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
+              <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">新增 SKU 贡献</div><div className={`mt-1 text-base font-bold tabular-nums ${toneCls(r.bridge.newEff)}`}>{signedMoneyExact(r.bridge.newEff)}</div></div>
+              <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">退出/归零 SKU 影响</div><div className={`mt-1 text-base font-bold tabular-nums ${toneCls(r.bridge.exitEff)}`}>{signedMoneyExact(r.bridge.exitEff)}</div></div>
+              <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">存续 SKU 件数/结构效应</div><div className={`mt-1 text-base font-bold tabular-nums ${toneCls(r.bridge.qtyEff)}`}>{signedMoneyExact(r.bridge.qtyEff)}</div></div>
+              <div className="rounded-lg bg-indigo-50/70 p-3"><div className="text-indigo-600">价格效应（涨价贡献）</div><div className={`mt-1 text-base font-bold tabular-nums ${toneCls(r.bridge.priceEff)}`}>{signedMoneyExact(r.bridge.priceEff)}</div></div>
+              <div className="rounded-lg bg-slate-50 p-3"><div className="text-slate-500">成本效应（成本变动）</div><div className={`mt-1 text-base font-bold tabular-nums ${toneCls(r.bridge.costEff)}`}>{signedMoneyExact(r.bridge.costEff)}</div></div>
+            </div>
+            <div className="text-xs text-slate-400">合计 {signedMoneyExact(r.bridgeSum)} ＝ 明年毛利 {moneyExact(r.g1)} − 今年基准 {moneyExact(r.gBase)}。口径：新增与退出互斥单列；存续件数效应 =（今年批采价−今年成本）×件数差；价格/成本效应按明年件数计算（含交叉项）。</div>
           </div>
-          <p className="text-xs text-slate-400">口径：每周库存金额 = Σ（该 SKU 该周期末库存 × 单价）。实际售价口径取当周 GMV÷销量；当周无销量时向前取最近一次有销量周的均价，仍无则取累计均价，再无则退化为控价。控价口径 = 期末库存 × 公域控价（未录控价的 SKU 该项计 0）。两线差距即实际成交价相对控价的整体折让规模。</p>
+
+          {/* 明细表 */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+              <div className="text-sm font-semibold text-slate-800">{mode==='year'?'SKU 测算明细（默认今年全部有效 SKU）':'自定义 SKU 明细（可直接在表格中修改件数、批采价与成本）'}</div>
+              <div className="flex items-center gap-3">
+                <input value={filterText} onChange={e=>setFilterText(e.target.value)} placeholder="筛选名称 / 编码" className="flt"/>
+                <button onClick={exportResultCsv} className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100"><Download className="w-3.5 h-3.5"/>导出测算 CSV（仅本地）</button>
+              </div>
+            </div>
+            <div className="overflow-x-auto max-h-[520px]">
+              {mode==='year'?(
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 sticky top-0">
+                    <tr><th className="px-3 py-2 text-left font-medium">商品</th><th className="px-3 py-2 text-right font-medium">今年批采价</th><th className="px-3 py-2 text-right font-medium">明年批采价</th><th className="px-3 py-2 text-right font-medium">成本</th><th className="px-3 py-2 text-right font-medium">单件毛利（今→明）</th><th className="px-3 py-2 text-right font-medium">件数</th><th className="px-3 py-2 text-right font-medium">明年预估毛利</th><th className="px-3 py-2 text-right font-medium">毛利增减</th></tr>
+                  </thead>
+                  <tbody>
+                    {filteredItems.map(it=>(
+                      <tr key={it.code} className="border-b border-slate-50 hover:bg-indigo-50/30">
+                        <td className="px-3 py-2"><div className="font-medium text-slate-800">{it.name}</div><div className="text-slate-400">{it.code}</div></td>
+                        <td className="px-3 py-2 text-right tabular-nums">¥{it.p0.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-medium text-indigo-700">¥{it.p1.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">¥{it.c1.toFixed(2)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{(it.p0-it.c0).toFixed(2)} → <b className={it.unit1>=0?'text-emerald-700':'text-rose-600'}>{it.unit1.toFixed(2)}</b></td>
+                        <td className="px-3 py-2 text-right tabular-nums">{fmtNum(it.q1)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums font-semibold">{moneyExact(it.g1)}</td>
+                        <td className={`px-3 py-2 text-right tabular-nums font-medium ${toneCls(it.dg)}`}>{signedMoneyExact(it.dg)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ):(
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 sticky top-0">
+                    <tr><th className="px-3 py-2 text-left font-medium">商品</th><th className="px-3 py-2 text-right font-medium">今年件数</th><th className="px-3 py-2 text-right font-medium">明年件数（可改）</th><th className="px-3 py-2 text-right font-medium">今年批采价</th><th className="px-3 py-2 text-right font-medium">明年批采价（清空=回退）</th><th className="px-3 py-2 text-right font-medium">成本</th><th className="px-3 py-2 text-right font-medium">明年单件毛利</th><th className="px-3 py-2 text-right font-medium">明年毛利</th><th className="px-3 py-2 text-right font-medium">较今年基准增减</th></tr>
+                  </thead>
+                  <tbody>
+                    {filteredCsvRows.map(row=>{
+                      const it=compMap.get(row.code);
+                      const p0Num=toMetricNumber(supply[row.code]);
+                      const isNewRow=row.isNew&&!(p0Num!==null&&p0Num>0);
+                      const badReason=invalidMap.get(row.code);
+                      return (
+                      <tr key={row.code} className={`border-b border-slate-50 hover:bg-indigo-50/30 ${badReason?'bg-amber-50/50':''}`}>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-slate-800">{row.name} {isNewRow&&<span className="text-[10px] px-1 rounded bg-purple-100 text-purple-700">新品</span>}</div>
+                          <div className="text-slate-400 flex items-center gap-1 flex-wrap">{row.code}
+                            <span className={`px-1 rounded ${row.spManual!==null&&row.spManual!==undefined&&row.spManual!==''?'bg-blue-50 text-blue-600':'bg-slate-100 text-slate-500'}`}>{row.spManual!==null&&row.spManual!==undefined&&row.spManual!==''?'行内调整价':'回退统一涨幅'}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-500">{isNewRow?'—':fmtNum((skuWeeks[row.code]||[]).reduce((a,w)=>a+((w&&w.sales)||0),0))}</td>
+                        <td className="px-3 py-2 text-right" onClick={e=>e.stopPropagation()}><NumInput value={row.qty} onChange={v=>updateCsvRow(row.code,{qty:v})}/></td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-500">{(p0Num!==null&&p0Num>0)?('¥'+p0Num.toFixed(2)):'—'}</td>
+                        <td className="px-3 py-2 text-right" onClick={e=>e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
+                            <NumInput value={(row.spManual===null||row.spManual===undefined)?'':row.spManual} onChange={v=>updateCsvRow(row.code,{spManual:v===''?null:v})}/>
+                            {(row.spManual!==null&&row.spManual!==undefined)&&<button title="恢复跟随统一涨幅" onClick={()=>updateCsvRow(row.code,{spManual:null})} className="text-slate-400 hover:text-indigo-600"><RotateCcw className="w-3.5 h-3.5"/></button>}
+                          </div>
+                          <div className="text-[10px] text-slate-400">{it?('当前采用 ¥'+it.p1.toFixed(2)):'未计入'}</div>
+                        </td>
+                        <td className="px-3 py-2 text-right" onClick={e=>e.stopPropagation()}><NumInput value={row.costVal} onChange={v=>updateCsvRow(row.code,{costVal:v})}/></td>
+                        {it?(
+                          <React.Fragment>
+                            <td className={`px-3 py-2 text-right tabular-nums font-medium ${it.unit1>=0?'text-emerald-700':'text-rose-600'}`}>¥{it.unit1.toFixed(2)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums font-semibold">{moneyExact(it.g1)}</td>
+                            <td className={`px-3 py-2 text-right tabular-nums font-medium ${toneCls(it.dg)}`}>{signedMoneyExact(it.dg)}</td>
+                          </React.Fragment>
+                        ):(
+                          <td colSpan={3} className="px-3 py-2 text-xs text-amber-700">暂不计入：{badReason||'输入无效'}（请修正后继续）</td>
+                        )}
+                      </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
-function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly,opRate:opRateProp,setOpRate:setOpRateProp,ctrl}){
+
+function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly,opRate:opRateProp,setOpRate:setOpRateProp}){
 
   const [showUpload,setShowUpload]=useState(false);
 
@@ -4302,8 +4897,6 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
   const [flt,setFlt]=useState({});
 
   const [showSupplyDetail,setShowSupplyDetail]=useState(false);
-
-  const [showStockGmvTrend,setShowStockGmvTrend]=useState(false);
 
   // v3.5：品牌表与分销商表各自独立的一组滚动同步 ref，互不共用
   const brandTopRef=useRef(null);
@@ -4505,28 +5098,6 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
   const distSummary=(()=>{let wGmv=0,wCost=0,cGmv=0,cCost=0;for(const s of skuMaster){const sp=+supply[s.code]||0;const wg=skuWeeks[s.code]?.[last]?.gmv||0;const ws=skuWeeks[s.code]?.[last]?.sales||0;wGmv+=wg;wCost+=sp*ws;for(let i=0;i<PERIODS.length;i++){const g=skuWeeks[s.code]?.[i]?.gmv||0;const sl=skuWeeks[s.code]?.[i]?.sales||0;cGmv+=g;cCost+=sp*sl;}}const wGross=wGmv-wCost,cGross=cGmv-cCost;const wNet=wGmv*(1-opRate/100)-wCost,cNet=cGmv*(1-opRate/100)-cCost;const pct=(n,d)=>d>0?(n/d*100):0;return{wGross:Math.round(wGross),cGross:Math.round(cGross),wNet:Math.round(wNet),cNet:Math.round(cNet),wGrossR:pct(wGross,wGmv),cGrossR:pct(cGross,cGmv),wNetR:pct(wNet,wGmv),cNetR:pct(cNet,cGmv),priceRoom:cCost>0?(cGmv*(1-opRate/100)/cCost-1)*100:0};})();
 
-  // v3.12：每周库存金额趋势（期末库存×单价，双口径：当周实际均价 / 公域控价）
-  const stockGmvTrend=PERIODS.map((p,i)=>{
-    let byActual=0,byCtrl=0,qty=0;
-    for(const s of skuMaster){
-      const weeks=skuWeeks[s.code]||[];
-      const end=weeks[i]?.end||0;
-      if(end<=0) continue;
-      qty+=end;
-      let ap=0;
-      const w=weeks[i];
-      if((w?.sales||0)>0&&(w?.gmv||0)>0){ ap=w.gmv/w.sales; }
-      else{
-        for(let j=i-1;j>=0;j--){ const wj=weeks[j]; if((wj?.sales||0)>0&&(wj?.gmv||0)>0){ ap=wj.gmv/wj.sales; break; } }
-        if(ap<=0){ let cs=0,cg=0; for(let j=0;j<=i;j++){ cs+=weeks[j]?.sales||0; cg+=weeks[j]?.gmv||0; } if(cs>0) ap=cg/cs; }
-        if(ap<=0) ap=+((ctrl||{})[s.code])||0;
-      }
-      byActual+=ap*end;
-      byCtrl+=(+((ctrl||{})[s.code])||0)*end;
-    }
-    return {label:p.label, actual:Math.round(byActual), ctrl:Math.round(byCtrl), qty};
-  });
-
 
 
   const masterCodeSet=new Set(skuMaster.map(s=>s.code));
@@ -4559,7 +5130,7 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
         <Kpi icon={<PackageSearch className="w-5 h-5"/>} tint="#06b6d4" label="本周件数" value={fmtNum(totalWeekSales)} sub={`较上周 ${salesChg>=0?'+':''}${salesChg.toFixed(1)}%`}/>
 
-        <Kpi icon={<BarChart3 className="w-5 h-5"/>} tint="#0d9488" label="我方总库存GMV" value={'¥'+fmtMoney(totalStockGmv)} sub={`已实现 ¥${fmtMoney(totalCumGmv)} · 库存潜在 ¥${fmtMoney(stockPotentialGmv)} · 点击看周趋势`} onClick={()=>setShowStockGmvTrend(true)}/>
+        <Kpi icon={<BarChart3 className="w-5 h-5"/>} tint="#0d9488" label="我方总库存GMV" value={'¥'+fmtMoney(totalStockGmv)} sub={`已实现 ¥${fmtMoney(totalCumGmv)} · 库存潜在 ¥${fmtMoney(stockPotentialGmv)}`}/>
 
         <Kpi icon={<Store className="w-5 h-5"/>} tint="#8b5cf6" label="我方总供货额" value={'¥'+fmtMoney(totalSupplyAmount)} sub={`整体转化 ...`} onClick={()=>setShowSupplyDetail(true)} />
 
@@ -4603,7 +5174,7 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
           <Kpi icon={<BarChart3 className="w-5 h-5"/>} tint="#16a34a" label="我方本周供货收入" value={'¥'+fmtMoney(totalRev)}/>
 
-          <Kpi icon={<Gauge className="w-5 h-5"/>} tint="#16a34a" label="我方综合毛利率" value={avgMargin.toFixed(2)+'%'}/>
+          <Kpi icon={<Gauge className="w-5 h-5"/>} tint="#16a34a" label="我方本周毛利率" value={avgMargin.toFixed(2)+'%'} sub={`单周加权口径 · 累计毛利率 ${(realizedSupplyAmount>0?(totalCumProfit/realizedSupplyAmount*100):0).toFixed(2)}%`}/>
 
           <Kpi icon={<TrendingUp className="w-5 h-5"/>} tint="#16a34a" label="我方总库存毛利" value={'¥'+fmtMoney(totalStockProfit)} sub={`已实现 ¥${fmtMoney(totalCumProfit)} · 库存潜在 ¥${fmtMoney(stockPotentialProfit)}`}/>
 
@@ -4635,6 +5206,9 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
       </div>
 
+
+
+      <NextYearProfitSimulator cost={cost} supply={supply} skuWeeks={skuWeeks} skuMaster={skuMaster} periods={PERIODS} />
 
 
       <div className="rounded-2xl border-2 border-amber-200 bg-amber-50/40 p-4 space-y-4">
@@ -4687,9 +5261,6 @@ function ProfitView({cost,setCost,supply,setSupply,skuWeeks,skuMaster,isReadOnly
 
       {showSupplyDetail && <SupplyDetailModal skuMaster={skuMaster} skuWeeks={skuWeeks} supply={supply} onClose={()=>setShowSupplyDetail(false)} />}
 
-      {showStockGmvTrend && <StockGmvTrendModal data={stockGmvTrend} onClose={()=>setShowStockGmvTrend(false)} />}
-
-      {!isReadOnly && <BatchUploadModal open={showUpload} onClose={()=>setShowUpload(false)} mode="cost" onApply={applyUpload} skuMaster={skuMaster}/>}
 
     </div>
 
@@ -4909,7 +5480,6 @@ function PriceCtrlView({ctrl,setCtrl,skuCode,setSkuCode,skuMetrics,skuWeeks,skuM
 
       </div>
 
-      {!isReadOnly && <BatchUploadModal open={showUpload} onClose={()=>setShowUpload(false)} mode="price" onApply={applyUpload} skuMaster={skuMaster}/>}
 
     </div>
 
@@ -5211,12 +5781,7 @@ function calculateActivityCore(input) {
   const { act, PERIODS, skuMaster, skuWeeks, channelSkuWeekly, cost, supply, opRate, dataCoverage, activities, hasChannelSkuData } = input;
   let startIdx = act.startPeriodId ? PERIODS.findIndex(p => p.id === act.startPeriodId) : -1;
   if (startIdx < 0) startIdx = PERIODS.findIndex(p => p.label === act.startWeek); // 旧活动 label 兜底
-  if (startIdx < 0) {
-    if (act.startPeriodId && /^\d{4}-\d{2}-\d{2}$/.test(act.startPeriodId)) {
-      return { error: `活动尚未开始：起始周 ${act.startWeek || act.startPeriodId} 晚于当前数据（截至 ${PERIODS[PERIODS.length-1]?.label || '-'}）。活动为预录入状态，数据每周滚动更新到该周后，Baseline / 窗口 / ROI 将自动开始计算。`, status: 'not_started' };
-    }
-    return { error: `起始周 "${act.startWeek}" 不在时间轴中，当前可用周期：${PERIODS.map(p => p.label).join('、')}`, status: 'invalid' };
-  }
+  if (startIdx < 0) return { error: `起始周 "${act.startWeek}" 不在时间轴中，当前可用周期：${PERIODS.map(p => p.label).join('、')}`, status: 'invalid' };
 
   const activityChannel = act.activityChannel || 'ALL';
   const isAllChannels = !activityChannel || activityChannel === 'ALL';
@@ -5815,9 +6380,7 @@ function ActivityView({ skuWeeks, skuMaster, channelSkuWeekly, channelWeekly, ac
       const inv = toMetricNumber(res?.investment?.totalBrandInvestment ?? res?.economics?.investment?.totalBrandInvestment);
       if (inv !== null) totalInvestmentAll += inv;
       if (!res || res.error) {
-        if (res?.status === 'baseline_insufficient') insufficient++;
-        else if (res?.status === 'not_started') observing++; // 预录未来活动计入「观察中」，不算无效
-        else invalid++;
+        if (res?.status === 'baseline_insufficient') insufficient++; else invalid++;
         return;
       }
       if (res.attributionOverlap) overlapAny = true;
@@ -5928,17 +6491,12 @@ function ActivityView({ skuWeeks, skuMaster, channelSkuWeekly, channelWeekly, ac
     const rebateVal = Math.max(0, toSafeNum(fRebate, 0));
     if (!fName || !fStartWeek || (investment + consumerSub + rebateVal) <= 0) { alert('请填写活动名称、起始周和品牌投入'); return; }
     if (!editingId && hasChannelSkuData && !fActivityChannel) { alert('请选择活动平台'); return; }
-    // v3.9：起始周支持未来周预录——先按现有时间轴匹配，再按未来 8 周生成表匹配，最后按通用解析兜底
-    let startIdx = PERIODS.findIndex(p => p.label === fStartWeek);
-    let startPeriodId = startIdx >= 0 ? PERIODS[startIdx].id : null;
-    if (!startPeriodId) { const fp = genFuturePeriods(8).find(p => p.label === fStartWeek); if (fp) startPeriodId = fp.id; }
-    if (!startPeriodId) { const pi = parsePeriodInput(fStartWeek, TIMELINE_BASE_YEAR); if (pi && pi.id) startPeriodId = pi.id; }
+    const startIdx = PERIODS.findIndex(p => p.label === fStartWeek);
     const w = Number(fWindow || 3);
-    if (!startPeriodId) { alert('起始周无效'); return; }
-    const startWeekLabel = startIdx >= 0 ? PERIODS[startIdx].label : periodLabelFromId(startPeriodId);
+    if (startIdx < 0) { alert('起始周无效'); return; }
     const newAct = {
       id: editingId || Date.now().toString(), name: fName,
-      activityChannel: fActivityChannel || 'ALL', startWeek: startWeekLabel, startPeriodId: startPeriodId,
+      activityChannel: fActivityChannel || 'ALL', startWeek: fStartWeek, startPeriodId: PERIODS[startIdx]?.id || null,
       windowPeriods: Number(fWindow) || 3, baselinePeriods: Number(fBaseline) || 8, postPeriods: Number(fPost) || 4,
       brandInvestment: investment,
       consumerPriceSubsidy: consumerSub, distributorRebate: rebateVal,
@@ -6031,12 +6589,14 @@ function ActivityView({ skuWeeks, skuMaster, channelSkuWeekly, channelWeekly, ac
             )}
             <div><label className="text-xs text-slate-500 mb-1 block">活动起始周</label><select value={fStartWeek} onChange={e => setFStartWeek(e.target.value)} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm">
                   {(() => {
-                    // v3.9：起始周全放开——全部历史周可选（窗口超出数据按「观察中·窗口未满」软降级，见下方提示），
-                    // 并追加未来 8 周供活动预录入；编辑历史活动时保留原起始周选项，不强制改写
-                    const base = [...PERIODS, ...genFuturePeriods(8)];
-                    const keepCurrent = !!editingId && fStartWeek && !base.some(p => p.label === fStartWeek);
-                    const opts = keepCurrent ? [...base, { label: fStartWeek }] : base;
-                    return opts.slice().reverse().map(p => <option key={p.id || p.label} value={p.label}>{p.label}{p.future ? '（预录·未来周）' : ''}{keepCurrent && p.label === fStartWeek ? '（当前）' : ''}</option>);
+                    // v3.2（规则二十四）：只允许选择能完整覆盖 Activity Window 的起始周；
+                    // 编辑历史活动时保留原起始周选项，不强制改写
+                    const w = Math.max(1, Number(fWindow) || 3);
+                    const validOpts = PERIODS.filter((p, i) => i + w <= PERIODS.length);
+                    const curIdx = PERIODS.findIndex(p => p.label === fStartWeek);
+                    const keepCurrent = !!editingId && curIdx >= 0 && !validOpts.some(p => p.label === fStartWeek);
+                    const opts = keepCurrent ? [...validOpts, PERIODS[curIdx]] : validOpts;
+                    return opts.slice().reverse().map(p => <option key={p.idx} value={p.label}>{p.label}{keepCurrent && p.label === fStartWeek ? '（当前·窗口未满）' : ''}</option>);
                   })()}
                 </select>
                 {(() => {
@@ -6045,12 +6605,20 @@ function ActivityView({ skuWeeks, skuMaster, channelSkuWeekly, channelWeekly, ac
                   if (idx >= 0 && idx + w > PERIODS.length) {
                     return <p className="text-xs text-amber-500 mt-1">窗口超出已有数据 {idx + w - PERIODS.length} 周：保存后活动按可用周数计算，标记「观察中 · 窗口未满」，数据补齐后自动转正常定级</p>;
                   }
-                  if (idx < 0 && fStartWeek) {
-                    return <p className="text-xs text-sky-500 mt-1">预录未来活动：起始周尚无经营数据，保存后活动标记「未开始」；数据每周滚动更新到该周后，Baseline / 窗口 / ROI 将自动计算</p>;
-                  }
                   return null;
                 })()}</div>
-            <div><label className="text-xs text-slate-500 mb-1 block">活动窗口（周）</label><input type="number" min={1} max={8} value={fWindow} onChange={e => setFWindow(Math.max(1, Number(e.target.value) || 1))} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"/></div>
+            <div><label className="text-xs text-slate-500 mb-1 block">活动窗口（周）</label><input type="number" min={1} max={8} value={fWindow} onChange={e => {
+              const nw = Math.max(1, Number(e.target.value) || 1);
+              setFWindow(nw);
+              // v3.2（规则二十四）：窗口变化后，起始周可选范围动态变化；新建时自动校正到最近的可完整覆盖起始周
+              if (!editingId) {
+                const idx = PERIODS.findIndex(p => p.label === fStartWeek);
+                if (idx >= 0 && idx + nw > PERIODS.length) {
+                  const ni = Math.max(0, PERIODS.length - nw);
+                  setFStartWeek(PERIODS[ni]?.label || '');
+                }
+              }
+            }} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"/></div>
             <div><label className="text-xs text-slate-500 mb-1 block">Baseline 周数</label><input type="number" min={2} max={12} value={fBaseline} onChange={e => setFBaseline(Number(e.target.value))} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"/></div>
             <div><label className="text-xs text-slate-500 mb-1 block">活动后观察（周）</label><input type="number" min={1} max={8} value={fPost} onChange={e => setFPost(Number(e.target.value))} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"/></div>
             <div><label className="text-xs text-slate-500 mb-1 block">品牌基础投入（元）</label><input type="number" min={0} value={fInvestment} onChange={e => setFInvestment(e.target.value)} placeholder="现金+赠品+物料..." className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm"/></div>
@@ -6678,7 +7246,7 @@ function ActivityView({ skuWeeks, skuMaster, channelSkuWeekly, channelWeekly, ac
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-10 text-center text-slate-400 text-sm">
           <Target className="w-12 h-12 mx-auto mb-3 text-slate-300"/>
           <p>暂无活动数据</p>
-          <p className="mt-1">点击「新增活动」录入第一场活动，系统将自动计算 ROI</p>
+          <p className="mt-1">暂无活动数据，待本地可编辑版录入并同步后在此展示</p>
         </div>
       )}
     </div>
@@ -6761,494 +7329,6 @@ function DataQualityCard({ skuMaster, skuWeeks, channelWeekly, channelSkuWeekly,
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-/* ================= v3.11 渠道利润质量 & 滞销通货分析（新增：纯计算 + 展示，不改既有口径） ================= */
-
-const CH_PROFIT_CFG = { recentWeeks: 4, priceIndexWarn: 0.9 };
-
-function medianOf(arr){
-  const a = (arr||[]).filter(v => Number.isFinite(v)).sort((x,y) => x-y);
-  if (!a.length) return null;
-  const m = Math.floor(a.length/2);
-  return a.length % 2 ? a[m] : (a[m-1]+a[m])/2;
-}
-
-/* 分销商为主：GMV × 分销商净利率 四象限；品牌毛利率（占供货额）作为谈判方向的辅助判断 */
-function channelStrategy(r, m){
-  const flags = [];
-  if (!r.recent) return { label:'近期无动销', tone:'mute', act:'确认是否停销/断货，评估是否重启合作', flags };
-  if (r.priceIndex !== null && r.priceIndex < CH_PROFIT_CFG.priceIndexWarn) flags.push('价格指数偏低（疑似深折扣/破价，压缩分销商利润）');
-  if (r.declWeeks >= 3) flags.push(`分销商净利率连续 ${r.declWeeks} 周下滑`);
-  if (r.net4v4 !== null && r.net4v4 <= -3) flags.push('近4周分销商净利率较前4周下降 ≥3pp');
-  if (r.rankChg !== null && r.rankChg <= -3) flags.push(`分销商净利排名下降 ${-r.rankChg} 位`);
-  if (r.recent.rBrandSupply !== null && r.recent.rBrandSupply < 0) flags.push('品牌侧毛利为负（供价低于成本）');
-  if (r.recent.rNet < 0) return { label:'分销商亏损·流失风险', tone:'bad', act:'优先止损沟通：核对供价/返利/控价，评估阶梯返利或活动补贴，防止渠道断供或乱价', flags };
-  const big = m.gmv !== null && r.recent.gmv >= m.gmv;
-  const rich = m.net !== null && r.recent.rNet >= m.net;
-  const brandRich = (m.brand === null || r.recent.rBrandSupply === null) ? null : r.recent.rBrandSupply >= m.brand;
-  if (big && rich) {
-    if (brandRich === false) return { label:'渠道利润厚·品牌薄', tone:'info', act:'分销商利润充裕：可谈供价上调或收紧返利，推高毛利SKU，保供保价', flags };
-    return { label:'核心共赢', tone:'good', act:'双方利润均健康：保供保价、联合规划大促，可谈提量与新品首发', flags };
-  }
-  if (big && !rich) {
-    if (brandRich === true) return { label:'规模薄利·品牌可让利', tone:'warn', act:'分销商利润薄、品牌有空间：用阶梯返利/活动补贴扶持渠道利润，守住控价', flags };
-    if (brandRich === false) return { label:'规模薄利·双方都薄', tone:'warn', act:'双方利润都薄：严控价格、引导结构迁移至高毛利SKU，避免价格战', flags };
-    return { label:'规模薄利', tone:'warn', act:'重点控价，用返利/赠品替代直接降价，引导高毛利SKU', flags };
-  }
-  if (!big && rich) return { label:'高利小体量', tone:'info', act:'分销商利润空间充足：推动扩品铺货、用活动资源换量', flags };
-  return { label:'双低待评估', tone:'mute', act:'复盘去留：收缩投入或重谈合作条件（起订量/供价/返利）', flags };
-}
-
-function computeChannelProfit({ channelWeekly, channelSkuWeekly, skuMaster, skuWeeks, cost, supply, opRate }){
-  const P = PERIODS, n = P.length, R = CH_PROFIT_CFG.recentWeeks;
-  const op = Math.min(90, Math.max(0, Number(opRate) || 0)) / 100;
-  const cw = Array.isArray(channelWeekly) ? channelWeekly : [];
-  const detail = channelSkuWeekly || {};
-  const priced = (skuMaster||[]).map(s => ({ code:s.code, sp:toMetricNumber(supply?.[s.code]), c:toMetricNumber(cost?.[s.code]) }))
-    .filter(x => x.sp !== null && x.c !== null);
-  const channels = [];
-  cw.forEach(r => Object.keys(r||{}).forEach(k => { if (k.startsWith('g_')) { const ch = k.slice(2); if (!channels.includes(ch)) channels.push(ch); } }));
-  const mix = P.map((_, i) => {
-    let q = 0, sp = 0, b = 0;
-    priced.forEach(x => { const s = toMetricNumber(skuWeeks?.[x.code]?.[i]?.sales); if (s !== null && s > 0) { q += s; sp += x.sp*s; b += (x.sp-x.c)*s; } });
-    return q > 0 ? { avgSp: sp/q, avgBrand: b/q } : null;
-  });
-  const calc = (ch, i) => {
-    const row = cw[i] || {};
-    const g = toMetricNumber(row['g_'+ch]), v = toMetricNumber(row['v_'+ch]);
-    if (g === null || g <= 0) return null;
-    let Gc = 0, Sc = 0, Bc = 0, exact = false;
-    priced.forEach(x => {
-      const cell = detail?.[x.code]?.[ch]?.[i];
-      if (cell && typeof cell === 'object') {
-        const q = toMetricNumber(cell.vol), gg = toMetricNumber(cell.gmv);
-        if (q !== null && gg !== null && q > 0) { exact = true; Gc += gg; Sc += x.sp*q; Bc += (x.sp-x.c)*q; }
-      }
-    });
-    if (!exact || Gc <= 0) {
-      exact = false;
-      const m = mix[i];
-      if (!m || v === null || v <= 0) return { gmv:g, vol:v, ok:false };
-      Gc = g; Sc = v*m.avgSp; Bc = v*m.avgBrand;
-    }
-    const rGross = (Gc-Sc)/Gc, rBrand = Bc/Gc;
-    return { gmv:g, vol:v, ok:true, exact, rGross, rNet:rGross-op, rBrand,
-      distGross:g*rGross, distNet:g*(rGross-op), brand:g*rBrand, supplyRev:g*(1-rGross) };
-  };
-  const agg = (ws) => {
-    const ok = ws.filter(w => w && w.ok);
-    const gmv = ok.reduce((t,w) => t+w.gmv, 0);
-    if (gmv <= 0) return null;
-    const dg = ok.reduce((t,w) => t+w.distGross, 0), dn = ok.reduce((t,w) => t+w.distNet, 0);
-    const b = ok.reduce((t,w) => t+w.brand, 0), sr = ok.reduce((t,w) => t+w.supplyRev, 0);
-    const vol = ok.reduce((t,w) => t+(w.vol||0), 0);
-    const pd = Math.max(0, dn), pb = Math.max(0, b);
-    return { gmv, vol, distGross:dg, distNet:dn, brand:b, supplyRev:sr,
-      rGross:dg/gmv, rNet:dn/gmv, rBrandSupply: sr>0 ? b/sr : null,
-      supplyRoom: sr>0 ? dn/sr : null,
-      distSplit: (pd+pb) > 0 ? pd/(pd+pb) : null,
-      price: vol>0 ? gmv/vol : null, exactWeeks: ok.filter(w => w.exact).length, weeks: ok.length };
-  };
-  const win = (from, to) => { const out = []; for (let i = Math.max(0, from); i <= to && i < n; i++) out.push(i); return out; };
-  const recentIdx = win(n-R, n-1), prevIdx = win(n-2*R, n-R-1);
-  const mktPrice = (idxs) => { let g = 0, v = 0; idxs.forEach(i => channels.forEach(ch => { const gg = toMetricNumber(cw[i]?.['g_'+ch]), vv = toMetricNumber(cw[i]?.['v_'+ch]); if (gg !== null) g += gg; if (vv !== null) v += vv; })); return v > 0 ? g/v : null; };
-  const mktRecent = mktPrice(recentIdx);
-  const rows = channels.map(ch => {
-    const weeks = P.map((_, i) => calc(ch, i));
-    const cur = weeks[n-1], prev = n > 1 ? weeks[n-2] : null;
-    const recent = agg(recentIdx.map(i => weeks[i])), prior = agg(prevIdx.map(i => weeks[i])), cum = agg(weeks);
-    let decl = 0;
-    for (let i = n-1; i > 0; i--) { const a = weeks[i], b = weeks[i-1]; if (a && a.ok && b && b.ok && a.rNet < b.rNet - 1e-9) decl++; else break; }
-    return { ch, weeks, cur, prev, recent, prior, cum,
-      netWoW: (cur && cur.ok && prev && prev.ok) ? (cur.rNet-prev.rNet)*100 : null,
-      net4v4: (recent && prior) ? (recent.rNet-prior.rNet)*100 : null,
-      priceIndex: (recent && recent.price && mktRecent) ? recent.price/mktRecent : null,
-      declWeeks: decl,
-      exactShare: recent ? recent.exactWeeks/Math.max(1, recent.weeks) : 0,
-      spark: weeks.map(w => ({ v: (w && w.ok) ? +(w.rNet*100).toFixed(2) : null })) };
-  }).filter(r => r.cum);
-  const totCumDist = rows.reduce((t,r) => t+Math.max(0, r.cum.distNet), 0);
-  const totCumBrand = rows.reduce((t,r) => t+Math.max(0, r.cum.brand), 0);
-  const totCumGmv = rows.reduce((t,r) => t+r.cum.gmv, 0);
-  const totRecentGmv = rows.reduce((t,r) => t+(r.recent ? r.recent.gmv : 0), 0);
-  rows.forEach(r => {
-    r.gmvShare = totCumGmv > 0 ? r.cum.gmv/totCumGmv*100 : null;
-    r.distShare = totCumDist > 0 ? r.cum.distNet/totCumDist*100 : null;
-    r.brandShare = totCumBrand > 0 ? r.cum.brand/totCumBrand*100 : null;
-    r.efficiency = (r.gmvShare !== null && r.distShare !== null) ? r.distShare - r.gmvShare : null;
-    r.recentGmvShare = (totRecentGmv > 0 && r.recent) ? r.recent.gmv/totRecentGmv*100 : null;
-  });
-  const rankBy = (key, getter) => { rows.filter(r => getter(r) !== null).sort((a,b) => getter(b)-getter(a)).forEach((r,i) => { r[key] = i+1; }); };
-  rankBy('rankDist', r => r.recent ? r.recent.distNet : null);
-  rankBy('rankDistPrev', r => r.prior ? r.prior.distNet : null);
-  rankBy('rankNet', r => r.recent ? r.recent.rNet : null);
-  rankBy('rankBrand', r => r.recent ? r.recent.brand : null);
-  rows.forEach(r => { r.rankChg = (r.rankDist && r.rankDistPrev) ? r.rankDistPrev - r.rankDist : null; });
-  const active = rows.filter(r => r.recent);
-  const m = { gmv: medianOf(active.map(r => r.recent.gmv)), net: medianOf(active.map(r => r.recent.rNet)), brand: medianOf(active.map(r => r.recent.rBrandSupply)) };
-  rows.forEach(r => { r.strategy = channelStrategy(r, m); });
-  return { rows, mktRecent, opRatePct: +(op*100).toFixed(1), anyExact: rows.some(r => r.exactShare > 0), medians: m };
-}
-
-function ChannelProfitPanel({ channelWeekly, channelSkuWeekly, skuMaster, skuWeeks, cost, supply, opRate, isReadOnly }){
-  const [sortKey, setSortKey] = useState('rankDist');
-  const [q, setQ] = useState('');
-  const W = CH_PROFIT_CFG.recentWeeks;
-  const R = useMemo(() => computeChannelProfit({ channelWeekly, channelSkuWeekly, skuMaster, skuWeeks, cost, supply, opRate }),
-    [channelWeekly, channelSkuWeekly, skuMaster, skuWeeks, cost, supply, opRate]);
-  const sorters = {
-    rankDist: (a,b) => (a.rankDist||999) - (b.rankDist||999),
-    rankNet: (a,b) => (a.rankNet||999) - (b.rankNet||999),
-    net4v4: (a,b) => (a.net4v4 ?? 999) - (b.net4v4 ?? 999),
-    efficiency: (a,b) => (b.efficiency ?? -999) - (a.efficiency ?? -999),
-    supplyRoom: (a,b) => (b.recent?.supplyRoom ?? -999) - (a.recent?.supplyRoom ?? -999),
-    rankBrand: (a,b) => (a.rankBrand||999) - (b.rankBrand||999),
-  };
-  const list = R.rows.filter(r => !q || r.ch.includes(q)).slice().sort(sorters[sortKey] || sorters.rankDist);
-  const tot = R.rows.reduce((t,r) => { if (r.recent) { t.gmv += r.recent.gmv; t.brand += r.recent.brand; t.net += r.recent.distNet; t.gross += r.recent.distGross; } return t; }, { gmv:0, brand:0, net:0, gross:0 });
-  const lossCnt = R.rows.filter(r => r.recent && r.recent.rNet < 0).length;
-  const declCnt = R.rows.filter(r => r.net4v4 !== null && r.net4v4 < 0).length;
-  const estCnt = R.rows.filter(r => r.recent && r.exactShare < 1).length;
-  const pp = v => (v === null || v === undefined || !Number.isFinite(v)) ? '—' : (v > 0 ? '+' : '') + v.toFixed(1) + 'pp';
-  const pc = v => (v === null || v === undefined || !Number.isFinite(v)) ? '—' : (v*100).toFixed(1) + '%';
-  const chgColor = v => (v === null || v === undefined) ? '#94a3b8' : v < 0 ? '#dc2626' : '#16a34a';
-  const exportCsv = () => {
-    const head = ['分销商净利排名','排名变化','渠道','口径',`近${W}周GMV`,`近${W}周销量`,'分销商毛利率%','分销商净利率%','净利率周环比pp',`近${W}周vs前${W}周pp`,`近${W}周分销商净利`,'累计分销商净利','分销商净利占比%','GMV占比%','利润效率差pp','供价上调空间%','价格指数',`近${W}周品牌毛利(辅)`,'品牌毛利率(占供货额)%(辅)','分销商利润分配比%','策略','建议','预警'];
-    const f2 = v => (v === null || v === undefined || !Number.isFinite(v)) ? '' : v.toFixed(2);
-    const lines = [head.join(',')];
-    list.forEach(r => {
-      const rc = r.recent;
-      lines.push([r.rankDist||'', r.rankChg ?? '', r.ch, rc && r.exactShare >= 1 ? '精确' : '估算',
-        rc ? f2(rc.gmv) : '', rc ? Math.round(rc.vol) : '',
-        rc ? f2(rc.rGross*100) : '', rc ? f2(rc.rNet*100) : '', f2(r.netWoW), f2(r.net4v4),
-        rc ? f2(rc.distNet) : '', f2(r.cum.distNet), f2(r.distShare), f2(r.gmvShare), f2(r.efficiency),
-        rc && rc.supplyRoom !== null ? f2(rc.supplyRoom*100) : '', f2(r.priceIndex),
-        rc ? f2(rc.brand) : '', rc && rc.rBrandSupply !== null ? f2(rc.rBrandSupply*100) : '',
-        rc && rc.distSplit !== null ? f2(rc.distSplit*100) : '',
-        r.strategy.label, r.strategy.act, r.strategy.flags.join('；')].map(csvEscape).join(','));
-    });
-    downloadFile('渠道利润质量_分销商视角_' + new Date().toISOString().slice(0,10) + '.csv', lines.join('\n'), 'text/csv;charset=utf-8');
-  };
-  return (
-    <div className="rounded-2xl border-2 border-amber-200 bg-amber-50/30 p-4 space-y-4">
-      <div className="flex items-center gap-2 flex-wrap">
-        <span className="inline-block w-1.5 h-5 rounded-full bg-amber-500"/>
-        <h2 className="text-base font-bold text-amber-800">渠道利润质量 · 沟通策略（分销商为主 · 品牌为辅）</h2>
-        <span className="text-xs text-amber-600">近{W}周口径 · 分销商净利扣运营成本率 {R.opRatePct}% · {R.anyExact ? '有 SKU×渠道 明细的周按精确口径，其余估算' : '无 SKU×渠道 明细，按当周全渠道 SKU 结构估算'}</span>
-        <div className="flex-1"/>
-        <input value={q} onChange={e => setQ(e.target.value)} className="flt" style={{maxWidth:'160px'}} placeholder="筛选渠道"/>
-        <select value={sortKey} onChange={e => setSortKey(e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs bg-white">
-          <option value="rankDist">按分销商净利额排名</option>
-          <option value="rankNet">按分销商净利率排名</option>
-          <option value="net4v4">按净利率下滑幅度</option>
-          <option value="efficiency">按利润效率差</option>
-          <option value="supplyRoom">按供价上调空间</option>
-          <option value="rankBrand">按品牌毛利（辅）</option>
-        </select>
-        {!isReadOnly && <button onClick={exportCsv} className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-50"><Download className="w-3.5 h-3.5"/>导出 CSV</button>}
-      </div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Kpi icon={<Store className="w-5 h-5"/>} tint="#ea580c" label={`近${W}周分销商净利（全渠道）`} value={'¥'+fmtMoney(tot.net)} sub={`净利率 ${tot.gmv > 0 ? (tot.net/tot.gmv*100).toFixed(1)+'%' : '—'} · 毛利 ¥${fmtMoney(tot.gross)}`}/>
-        <Kpi icon={<AlertTriangle className="w-5 h-5"/>} tint="#dc2626" label="分销商亏损渠道" value={lossCnt+' 个'} sub={`净利率较前${W}周下滑 ${declCnt} 个`}/>
-        <Kpi icon={<CircleDollarSign className="w-5 h-5"/>} tint="#94a3b8" label={`近${W}周品牌毛利（辅）`} value={'¥'+fmtMoney(tot.brand)} sub={`终端GMV ¥${fmtMoney(tot.gmv)}`}/>
-        <Kpi icon={<TrendingDown className="w-5 h-5"/>} tint="#64748b" label="估算口径渠道" value={estCnt+' 个'} sub="上传矩阵格式渠道数据（含商品编码）可转精确口径"/>
-      </div>
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-amber-50 text-amber-800 border-b border-amber-100">
-            <tr>
-              <th className="px-3 py-2 text-left font-medium whitespace-nowrap">净利排名</th>
-              <th className="px-3 py-2 text-left font-medium">渠道</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">近{W}周GMV/占比</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">分销商毛利率</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">分销商净利率</th>
-              <th className="px-3 py-2 text-left font-medium whitespace-nowrap">净利率趋势</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">周环比</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">近{W}vs前{W}周</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">近{W}周分销商净利</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap">累计分销商净利/占比</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap" title="分销商净利占比 − GMV占比；为正 = 该渠道每元GMV赚得比平均多">利润效率差</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap" title="分销商净利 ÷ 我方供货额：在当前运营成本率下供价最多还能上调的比例；为负 = 需让利">供价上调空间</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap" title="渠道近期成交均价 ÷ 全渠道成交均价；<0.9 疑似深折扣/破价">价格指数</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap text-slate-400" title="品牌毛利额；括号内为品牌毛利 ÷ 供货额">品牌毛利（辅）</th>
-              <th className="px-3 py-2 text-right font-medium whitespace-nowrap text-slate-400" title="分销商净利 ÷ (分销商净利 + 品牌毛利)，负值按 0 计">分销商分配比（辅）</th>
-              <th className="px-3 py-2 text-left font-medium">沟通策略 / 预警</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.length === 0 ? <tr><td colSpan={16} className="px-4 py-8 text-center text-slate-400">暂无渠道数据</td></tr> : list.map(r => (
-              <tr key={r.ch} className="border-t border-slate-100 hover:bg-amber-50/40 align-top">
-                <td className="px-3 py-2 tabular-nums text-slate-600 whitespace-nowrap">{r.rankDist || '—'}{r.rankChg !== null && r.rankChg !== 0 && <span className={`ml-1 text-xs ${r.rankChg > 0 ? 'text-green-600' : 'text-red-500'}`}>{r.rankChg > 0 ? '↑' : '↓'}{Math.abs(r.rankChg)}</span>}</td>
-                <td className="px-3 py-2"><div className="font-medium text-slate-700 whitespace-nowrap">{r.ch}</div><div className="text-xs text-slate-400">{r.recent && r.exactShare >= 1 ? '精确' : '估算'}</div></td>
-                <td className="px-3 py-2 text-right tabular-nums">{r.recent ? '¥'+fmtMoney(r.recent.gmv) : '—'}<div className="text-xs text-slate-400">{r.recentGmvShare === null ? '' : r.recentGmvShare.toFixed(1)+'%'}</div></td>
-                <td className="px-3 py-2 text-right tabular-nums">{pc(r.recent?.rGross)}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{color: r.recent ? (r.recent.rNet < 0 ? '#dc2626' : '#16a34a') : '#94a3b8'}}>{pc(r.recent?.rNet)}</td>
-                <td className="px-3 py-2"><Sparkline data={r.spark} dataKey="v" color="#ea580c" valueFormatter={v => v.toFixed(1)+'%'}/></td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: chgColor(r.netWoW)}}>{pp(r.netWoW)}</td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: chgColor(r.net4v4)}}>{pp(r.net4v4)}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{color: r.recent && r.recent.distNet < 0 ? '#dc2626' : '#334155'}}>{r.recent ? '¥'+fmtMoney(r.recent.distNet) : '—'}</td>
-                <td className="px-3 py-2 text-right tabular-nums">¥{fmtMoney(r.cum.distNet)}<div className="text-xs text-slate-400">{r.distShare === null ? '' : '占 '+r.distShare.toFixed(1)+'%'}</div></td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: chgColor(r.efficiency)}}>{pp(r.efficiency)}</td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: chgColor(r.recent?.supplyRoom ?? null)}}>{r.recent && r.recent.supplyRoom !== null ? (r.recent.supplyRoom > 0 ? '+' : '')+(r.recent.supplyRoom*100).toFixed(1)+'%' : '—'}</td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: r.priceIndex !== null && r.priceIndex < CH_PROFIT_CFG.priceIndexWarn ? '#dc2626' : '#475569'}}>{r.priceIndex === null ? '—' : r.priceIndex.toFixed(2)}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-slate-400">{r.recent ? '¥'+fmtMoney(r.recent.brand) : '—'}<div className="text-xs">{r.recent && r.recent.rBrandSupply !== null ? '('+(r.recent.rBrandSupply*100).toFixed(1)+'%)' : ''}</div></td>
-                <td className="px-3 py-2 text-right tabular-nums text-slate-400">{r.recent && r.recent.distSplit !== null ? (r.recent.distSplit*100).toFixed(0)+'%' : '—'}</td>
-                <td className="px-3 py-2 min-w-[220px]"><Chip tone={r.strategy.tone}>{r.strategy.label}</Chip><div className="text-xs text-slate-500 mt-1">{r.strategy.act}</div>{r.strategy.flags.map((f,i) => <div key={i} className="text-xs text-red-500 mt-0.5">⚠ {f}</div>)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-slate-400 leading-relaxed">口径：分销商毛利 = 终端GMV − 我方供货额；分销商净利 = 终端GMV×(1−运营成本率) − 供货额；供价上调空间 = 分销商净利 ÷ 供货额（与「对方利润」区「可提价空间」同口径）；品牌毛利 = (供货价−成本)×件数，仅作辅助参考。四象限以近{W}周 GMV 中位数 × 分销商净利率中位数划分，品牌毛利率中位数用于细分谈判方向。估算口径下，渠道间利润差异主要来自各自成交均价；只计入成本与供价齐全的 SKU。</p>
-    </div>
-  );
-}
-
-const SLOW_DEFAULT = { watch: 1.8, slow: 2.5, severe: 4, newWeeks: 6 };
-const SLOW_SET = ['dead', 'severe', 'slow'];
-const SLOW_META = {
-  dead:    { label:'零动销积压', tone:'bad',  rank:0, advice:'停止补货；启动清仓/组合装/转渠道去化' },
-  severe:  { label:'严重滞销',   tone:'bad',  rank:1, advice:'停补货；定向渠道专项活动去化，评估清仓机制' },
-  slow:    { label:'滞销',       tone:'warn', rank:2, advice:'暂停补货；向主力去化渠道加推，向铺货机会渠道铺货' },
-  watch:   { label:'关注',       tone:'info', rank:3, advice:'控制补货节奏，观察动销趋势' },
-  healthy: { label:'健康',       tone:'good', rank:4, advice:'正常补货' },
-  short:   { label:'断货',       tone:'warn', rank:5, advice:'有动销但库存为0，按动销补货' },
-  newItem: { label:'新品观察',   tone:'mute', rank:6, advice:'上市未满观察期，暂不判滞销，关注铺货与爬坡' },
-  empty:   { label:'无库存无动销', tone:'mute', rank:7, advice:'—' },
-};
-
-function computeSlowMoving({ skuMaster, skuWeeks, skuMetrics, channelSkuWeekly, supply, cfg }){
-  const n = PERIODS.length, R = 4;
-  const has = v => typeof v === 'number' && Number.isFinite(v);
-  const recentIdx = [], prevIdx = [];
-  for (let i = Math.max(0, n-R); i < n; i++) recentIdx.push(i);
-  for (let i = Math.max(0, n-2*R); i < n-R; i++) prevIdx.push(i);
-  const detail = channelSkuWeekly || {};
-  const channels = [];
-  Object.values(detail).forEach(chs => Object.keys(chs||{}).forEach(ch => { if (!channels.includes(ch)) channels.push(ch); }));
-  const hasDetail = channels.length > 0;
-  const chVol = (code, ch, idxs) => idxs.reduce((t,i) => { const c = detail?.[code]?.[ch]?.[i]; const q = (c && typeof c === 'object') ? toMetricNumber(c.vol) : null; return t + (q !== null ? q : 0); }, 0);
-  const skus = (skuMaster||[]).map(s => {
-    const ser = skuWeeks?.[s.code] || [];
-    const last = ser[n-1] || {};
-    const end = has(last.end) ? last.end : null;
-    const sumSales = idxs => { let t = 0, obs = 0; idxs.forEach(i => { const v = ser[i]?.sales; if (has(v)) { t += v; obs++; } }); return { t, obs }; };
-    const rs = sumSales(recentIdx), ps = sumSales(prevIdx);
-    const daily = rs.obs > 0 ? rs.t/(rs.obs*7) : null;
-    let firstIdx = -1;
-    for (let i = 0; i < n; i++) { const w = ser[i] || {}; if ((has(w.begin) && w.begin > 0) || (has(w.inbound) && w.inbound > 0) || (has(w.sales) && w.sales > 0)) { firstIdx = i; break; } }
-    let lastSaleIdx = -1;
-    for (let i = n-1; i >= 0; i--) { if (has(ser[i]?.sales) && ser[i].sales > 0) { lastSaleIdx = i; break; } }
-    const months = end === null ? null : (daily > 0 ? end/(daily*30) : (end > 0 ? Infinity : 0));
-    const isNew = firstIdx >= 0 && (n - firstIdx) <= cfg.newWeeks;
-    let status;
-    if (end === null) status = 'empty';
-    else if (end <= 0) status = rs.t > 0 ? 'short' : 'empty';
-    else if (isNew && months > cfg.watch) status = 'newItem';
-    else if (rs.t <= 0) status = 'dead';
-    else if (months > cfg.severe) status = 'severe';
-    else if (months > cfg.slow) status = 'slow';
-    else if (months > cfg.watch) status = 'watch';
-    else status = 'healthy';
-    const sp = toMetricNumber(supply?.[s.code]);
-    const excessQty = (end !== null && end > 0 && SLOW_SET.includes(status)) ? Math.max(0, Math.round(end - (daily||0)*30*cfg.watch)) : 0;
-    const m = (skuMetrics?.[s.code] || [])[n-1] || {};
-    const chList = hasDetail ? channels.map(ch => ({ ch, vol: chVol(s.code, ch, recentIdx) })).filter(x => x.vol > 0).sort((a,b) => b.vol-a.vol) : [];
-    return { code:s.code, name:s.name, cat:s.cat, end, recentSales:rs.t, prevSales:ps.t,
-      salesTrend: ps.t > 0 ? (rs.t-ps.t)/ps.t*100 : null, daily, months, status, isNew,
-      weeksNoSale: lastSaleIdx < 0 ? null : n-1-lastSaleIdx, sp,
-      stockValue: (end !== null && end > 0 && sp !== null) ? end*sp : null,
-      excessQty, excessValue: sp !== null ? excessQty*sp : null,
-      inStockRate: toMetricNumber(m.inStockRate), chList, opportunity: [] };
-  });
-  const catKeys = CATS.map(c => c.key);
-  skus.forEach(s => { if (!catKeys.includes(s.cat)) catKeys.push(s.cat); });
-  const cats = catKeys.map(cat => {
-    const list = skus.filter(s => s.cat === cat);
-    if (!list.length) return null;
-    const end = list.reduce((t,s) => t + (s.end > 0 ? s.end : 0), 0);
-    const daily = list.reduce((t,s) => t + (s.daily || 0), 0);
-    const slowList = list.filter(s => SLOW_SET.includes(s.status));
-    const excessQty = slowList.reduce((t,s) => t + s.excessQty, 0);
-    const excessValue = slowList.reduce((t,s) => t + (s.excessValue || 0), 0);
-    const stockValue = list.reduce((t,s) => t + (s.stockValue || 0), 0);
-    let chCount = null, top1 = null, top1Share = null;
-    if (hasDetail) {
-      const vols = channels.map(ch => ({ ch, vol: list.reduce((t,s) => t + chVol(s.code, ch, recentIdx), 0) })).filter(x => x.vol > 0).sort((a,b) => b.vol-a.vol);
-      const tot = vols.reduce((t,x) => t + x.vol, 0);
-      chCount = vols.length;
-      if (vols.length) { top1 = vols[0].ch; top1Share = tot > 0 ? vols[0].vol/tot : null; }
-    }
-    const months = daily > 0 ? end/(daily*30) : (end > 0 ? Infinity : 0);
-    const slowValueShare = stockValue > 0 ? excessValue/stockValue : null;
-    const notes = [];
-    if (slowValueShare !== null && slowValueShare > 0.3) notes.push('积压重：暂停品类补货，集中去化');
-    if (top1Share !== null && top1Share > 0.6) notes.push(`渠道过度集中（${top1} ${Math.round(top1Share*100)}%）：拓展第二渠道`);
-    if (chCount !== null && chCount <= 2 && end > 0) notes.push('动销渠道少：品类通货能力不足');
-    if (months > cfg.slow) notes.push('整体周转慢');
-    if (!notes.length) notes.push('健康');
-    return { cat, color: CAT_COLOR[cat] || '#64748b', skuCount: list.length, slowCount: slowList.length,
-      deadCount: list.filter(s => s.status === 'dead').length, end, months, excessQty, excessValue, stockValue,
-      slowValueShare, chCount, top1, top1Share, notes };
-  }).filter(Boolean);
-  let matrix = null; const gaps = [];
-  if (hasDetail) {
-    const catVol = {}, chTot = {}; let grand = 0;
-    channels.forEach(ch => { chTot[ch] = 0; });
-    cats.forEach(c => { catVol[c.cat] = {}; });
-    skus.forEach(s => channels.forEach(ch => { const v = chVol(s.code, ch, recentIdx); if (v > 0) { catVol[s.cat][ch] = (catVol[s.cat][ch] || 0) + v; chTot[ch] += v; grand += v; } }));
-    const activeCh = channels.filter(ch => chTot[ch] > 0).sort((a,b) => chTot[b]-chTot[a]);
-    const catTot = c => Object.values(catVol[c] || {}).reduce((t,v) => t+v, 0);
-    matrix = { channels: activeCh, rows: cats.map(c => { const tot = catTot(c.cat); return { cat:c.cat, color:c.color, total:tot, cells: activeCh.map(ch => ({ ch, vol: catVol[c.cat][ch] || 0, share: tot > 0 ? (catVol[c.cat][ch] || 0)/tot : 0 })) }; }) };
-    activeCh.forEach(ch => {
-      const chShare = grand > 0 ? chTot[ch]/grand : 0;
-      if (chShare < 0.03) return;
-      cats.forEach(c => { const tot = catTot(c.cat); if (tot <= 0) return; const sh = (catVol[c.cat][ch] || 0)/tot; if (sh < chShare*0.3) gaps.push({ ch, cat:c.cat, chShare, catShare: sh }); });
-    });
-    gaps.sort((a,b) => b.chShare - a.chShare);
-    skus.forEach(s => {
-      if (!SLOW_SET.includes(s.status)) return;
-      const sold = new Set(s.chList.map(x => x.ch));
-      s.opportunity = Object.entries(catVol[s.cat] || {}).sort((a,b) => b[1]-a[1]).filter(([ch]) => !sold.has(ch)).slice(0,3).map(([ch, v]) => ({ ch, vol: v }));
-    });
-  }
-  return { skus, cats, matrix, gaps, hasDetail };
-}
-
-function SlowMovingPanel({ skuMaster, skuWeeks, skuMetrics, channelSkuWeekly, supply, isReadOnly }){
-  const [cfg, setCfg] = useState(SLOW_DEFAULT);
-  const [flt, setFlt] = useState('slowAll');
-  const [q, setQ] = useState('');
-  const D = useMemo(() => computeSlowMoving({ skuMaster, skuWeeks, skuMetrics, channelSkuWeekly, supply, cfg }),
-    [skuMaster, skuWeeks, skuMetrics, channelSkuWeekly, supply, cfg]);
-  const setNum = (k, v) => { const x = Number(v); if (Number.isFinite(x) && x > 0) setCfg(p => ({ ...p, [k]: x })); };
-  const fm = v => (v === null || v === undefined) ? '—' : (v === Infinity ? '∞' : v.toFixed(1));
-  const slowSkus = D.skus.filter(s => SLOW_SET.includes(s.status));
-  const kExcessQty = slowSkus.reduce((t,s) => t + s.excessQty, 0);
-  const kExcessVal = slowSkus.reduce((t,s) => t + (s.excessValue || 0), 0);
-  const kDead = D.skus.filter(s => s.status === 'dead').length;
-  const list = D.skus.filter(s => (flt === 'all' ? true : flt === 'slowAll' ? SLOW_SET.includes(s.status) : s.status === flt))
-    .filter(s => !q || s.name.includes(q) || String(s.code).includes(q) || s.cat.includes(q))
-    .slice().sort((a,b) => (SLOW_META[a.status].rank - SLOW_META[b.status].rank) || ((b.excessValue||0) - (a.excessValue||0)));
-  const orderOk = cfg.watch < cfg.slow && cfg.slow < cfg.severe;
-  const exportCsv = () => {
-    const head = ['商品编码','名称','品类','状态','期末库存','近4周销量','前4周销量','销量变化%','可售月数','距上次动销(周)','有货率%','积压超额件数','积压货值(供价)','主力去化渠道(近4周销量)','铺货机会渠道(品类近4周销量)','建议'];
-    const lines = [head.join(',')];
-    list.forEach(s => lines.push([s.code, s.name, s.cat, SLOW_META[s.status].label, s.end === null ? '' : Math.round(s.end), Math.round(s.recentSales), Math.round(s.prevSales),
-      s.salesTrend === null ? '' : s.salesTrend.toFixed(1), s.months === null ? '' : (s.months === Infinity ? '∞' : s.months.toFixed(2)),
-      s.weeksNoSale ?? '', s.inStockRate === null ? '' : (s.inStockRate*100).toFixed(0), s.excessQty, s.excessValue === null ? '' : s.excessValue.toFixed(2),
-      s.chList.slice(0,3).map(x => x.ch+'('+Math.round(x.vol)+')').join(' / '), s.opportunity.map(o => o.ch+'('+Math.round(o.vol)+')').join(' / '), SLOW_META[s.status].advice].map(csvEscape).join(',')));
-    downloadFile('滞销与通货能力_' + new Date().toISOString().slice(0,10) + '.csv', lines.join('\n'), 'text/csv;charset=utf-8');
-  };
-  return (
-    <div className="space-y-5">
-      <Card title="⑥ 滞销汇总与渠道通货能力（全渠道口径）" subtitle="可售月数 = 期末库存 ÷ (近4周日均销量×30)；零动销 = 有库存但近4周销量为0；上市未满观察期的新品不判滞销；积压超额件数 = 期末库存 − 关注线对应库存（取整）"
-        action={!isReadOnly && <button onClick={exportCsv} className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"><Download className="w-3.5 h-3.5"/>导出 CSV</button>}>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 mb-3">
-          <span className="font-medium">分级阈值（月）</span>
-          <label className="flex items-center gap-1">关注 &gt;<input type="number" step="0.1" value={cfg.watch} onChange={e => setNum('watch', e.target.value)} className="w-16 text-right border border-slate-200 rounded px-1 py-0.5"/></label>
-          <label className="flex items-center gap-1">滞销 &gt;<input type="number" step="0.1" value={cfg.slow} onChange={e => setNum('slow', e.target.value)} className="w-16 text-right border border-slate-200 rounded px-1 py-0.5"/></label>
-          <label className="flex items-center gap-1">严重 &gt;<input type="number" step="0.1" value={cfg.severe} onChange={e => setNum('severe', e.target.value)} className="w-16 text-right border border-slate-200 rounded px-1 py-0.5"/></label>
-          <label className="flex items-center gap-1">新品观察期（周）<input type="number" step="1" value={cfg.newWeeks} onChange={e => setNum('newWeeks', e.target.value)} className="w-14 text-right border border-slate-200 rounded px-1 py-0.5"/></label>
-          <button onClick={() => setCfg(SLOW_DEFAULT)} className="text-indigo-600 underline">恢复默认</button>
-          {!orderOk && <span className="text-red-500">⚠ 阈值需满足 关注 &lt; 滞销 &lt; 严重</span>}
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-          <Kpi icon={<PackageSearch className="w-5 h-5"/>} tint="#dc2626" label="滞销 SKU（含零动销）" value={slowSkus.length+' 个'} sub={`占 ${D.skus.length} 个 SKU`}/>
-          <Kpi icon={<Boxes className="w-5 h-5"/>} tint="#ea580c" label="积压超额件数" value={fmtNum(kExcessQty)+' 件'}/>
-          <Kpi icon={<CircleDollarSign className="w-5 h-5"/>} tint="#ca8a04" label="积压货值（供价口径）" value={'¥'+fmtMoney(kExcessVal)}/>
-          <Kpi icon={<AlertTriangle className="w-5 h-5"/>} tint="#7c3aed" label="零动销积压 SKU" value={kDead+' 个'}/>
-        </div>
-        <h4 className="text-sm font-medium text-slate-600 mb-2">品类汇总</h4>
-        <div className="overflow-x-auto mb-4">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-500"><tr>
-              <th className="px-3 py-2 text-left font-medium">品类</th><th className="px-3 py-2 text-right font-medium">SKU</th><th className="px-3 py-2 text-right font-medium">滞销/零动销</th>
-              <th className="px-3 py-2 text-right font-medium">期末库存</th><th className="px-3 py-2 text-right font-medium">可售月数</th><th className="px-3 py-2 text-right font-medium">积压件数</th>
-              <th className="px-3 py-2 text-right font-medium">积压货值</th><th className="px-3 py-2 text-right font-medium">积压占库存货值</th>
-              <th className="px-3 py-2 text-right font-medium">动销渠道数</th><th className="px-3 py-2 text-left font-medium">第一渠道</th><th className="px-3 py-2 text-left font-medium">结论</th>
-            </tr></thead>
-            <tbody>{D.cats.map(c => (
-              <tr key={c.cat} className="border-t border-slate-100 align-top">
-                <td className="px-3 py-2 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full inline-block" style={{background:c.color}}/>{c.cat}</span></td>
-                <td className="px-3 py-2 text-right tabular-nums">{c.skuCount}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{c.slowCount} / {c.deadCount}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{fmtNum(c.end)}</td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: c.months > cfg.slow ? '#dc2626' : '#475569'}}>{fm(c.months)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{fmtNum(c.excessQty)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">¥{fmtMoney(c.excessValue)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{c.slowValueShare === null ? '—' : (c.slowValueShare*100).toFixed(1)+'%'}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{c.chCount === null ? '—' : c.chCount}</td>
-                <td className="px-3 py-2 text-xs text-slate-600 whitespace-nowrap">{c.top1 ? `${c.top1} ${Math.round((c.top1Share||0)*100)}%` : '—'}</td>
-                <td className="px-3 py-2 text-xs text-slate-600">{c.notes.join('；')}</td>
-              </tr>))}</tbody>
-          </table>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 mb-2">
-          <h4 className="text-sm font-medium text-slate-600">SKU 明细</h4>
-          <select value={flt} onChange={e => setFlt(e.target.value)} className="border border-slate-200 rounded-md px-2 py-1 text-xs">
-            <option value="slowAll">仅滞销（零动销+严重+滞销）</option>
-            <option value="all">全部</option>
-            {Object.entries(SLOW_META).map(([k,m]) => <option key={k} value={k}>{m.label}</option>)}
-          </select>
-          <input value={q} onChange={e => setQ(e.target.value)} className="flt" style={{maxWidth:'220px'}} placeholder="搜索 名称/编码/品类"/>
-          <span className="text-xs text-slate-400">{list.length} 条 · 主力去化/铺货机会括号内为近4周销量（件）</span>
-        </div>
-        <div className="overflow-x-auto max-h-[480px] overflow-y-auto rounded-lg border border-slate-100">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-slate-500 sticky top-0"><tr>
-              <th className="px-3 py-2 text-left font-medium">商品</th><th className="px-3 py-2 text-left font-medium">状态</th><th className="px-3 py-2 text-right font-medium">期末库存</th>
-              <th className="px-3 py-2 text-right font-medium">近4周销量</th><th className="px-3 py-2 text-right font-medium">vs前4周</th><th className="px-3 py-2 text-right font-medium">可售月数</th>
-              <th className="px-3 py-2 text-right font-medium">距上次动销</th><th className="px-3 py-2 text-right font-medium">有货率</th><th className="px-3 py-2 text-right font-medium">积压件数</th>
-              <th className="px-3 py-2 text-right font-medium">积压货值</th><th className="px-3 py-2 text-left font-medium" title="近4周该SKU销量靠前的渠道（括号=该SKU近4周在该渠道的销量件数），滞销品优先往这些已验证能卖动的渠道加推">主力去化渠道</th><th className="px-3 py-2 text-left font-medium" title="该品类近4周动销靠前、但该SKU尚无动销的渠道（括号=该品类近4周在该渠道的销量件数），即同品类卖得动、这个品还没铺的渠道，适合补位铺货">铺货机会</th><th className="px-3 py-2 text-left font-medium">建议</th>
-            </tr></thead>
-            <tbody>{list.length === 0 ? <tr><td colSpan={13} className="px-4 py-8 text-center text-slate-400">无匹配 SKU</td></tr> : list.map(s => (
-              <tr key={s.code} className="border-t border-slate-50 hover:bg-slate-50 align-top">
-                <td className="px-3 py-2"><div className="font-medium text-slate-700">{s.name}</div><div className="text-xs text-slate-400">{s.code} · {s.cat}</div></td>
-                <td className="px-3 py-2 whitespace-nowrap"><Chip tone={SLOW_META[s.status].tone}>{SLOW_META[s.status].label}</Chip></td>
-                <td className="px-3 py-2 text-right tabular-nums">{fmtNum(s.end)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{fmtNum(s.recentSales)}</td>
-                <td className="px-3 py-2 text-right tabular-nums" style={{color: s.salesTrend === null ? '#94a3b8' : s.salesTrend < 0 ? '#dc2626' : '#16a34a'}}>{s.salesTrend === null ? '—' : (s.salesTrend > 0 ? '+' : '')+s.salesTrend.toFixed(0)+'%'}</td>
-                <td className="px-3 py-2 text-right tabular-nums font-semibold" style={{color: s.months !== null && s.months > cfg.slow ? '#dc2626' : '#475569'}}>{fm(s.months)}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{s.weeksNoSale === null ? '—' : s.weeksNoSale+' 周'}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{s.inStockRate === null ? '—' : (s.inStockRate*100).toFixed(0)+'%'}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{s.excessQty ? fmtNum(s.excessQty) : '—'}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{s.excessQty && s.excessValue !== null ? '¥'+fmtMoney(s.excessValue) : '—'}</td>
-                <td className="px-3 py-2 text-xs text-slate-600">{!D.hasDetail ? '需渠道明细' : (s.chList.length ? s.chList.slice(0,3).map(x => `${x.ch}(${fmtNum(x.vol)})`).join('、') : <span className="text-red-500">近4周无渠道动销</span>)}</td>
-                <td className="px-3 py-2 text-xs text-indigo-600" title="该品类近4周动销靠前但该SKU尚无动销的渠道（括号=品类近4周销量件数）">{s.opportunity.length ? s.opportunity.map(o => o.ch+'('+fmtNum(o.vol)+')').join('、') : '—'}</td>
-                <td className="px-3 py-2 text-xs text-slate-600 min-w-[180px]">{SLOW_META[s.status].advice}</td>
-              </tr>))}</tbody>
-          </table>
-        </div>
-      </Card>
-      <Card title="⑦ 渠道 × 品类 通货能力矩阵与能力缺口" subtitle="格内 = 该渠道在该品类近4周销量中的份额；能力缺口 = 渠道整体份额 ≥3%，但某品类份额不足其整体份额的 30%">
-        {!D.hasDetail ? (
-          <p className="text-xs text-amber-600 py-4">当前没有 SKU×渠道 明细。用矩阵格式（含「商品编码」列）上传渠道周数据后，自动生成渠道通货能力矩阵、能力缺口、去化渠道和铺货机会。</p>
-        ) : (
-          <>
-            <div className="overflow-x-auto mb-4">
-              <table className="text-xs">
-                <thead><tr><th className="px-2 py-1 text-left text-slate-500 sticky left-0 bg-white">品类</th>{D.matrix.channels.map(ch => <th key={ch} className="px-2 py-1 text-slate-500 font-medium whitespace-nowrap">{ch}</th>)}</tr></thead>
-                <tbody>{D.matrix.rows.map(r => (
-                  <tr key={r.cat}>
-                    <td className="px-2 py-1 whitespace-nowrap sticky left-0 bg-white"><span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{background:r.color}}/>{r.cat}</span></td>
-                    {r.cells.map(c => <td key={c.ch} className="px-2 py-1 text-center tabular-nums" style={{background: c.share > 0 ? `rgba(99,102,241,${(0.08 + c.share*0.8).toFixed(2)})` : '#f8fafc', color: c.share > 0.45 ? '#fff' : '#334155'}}>{c.share > 0 ? Math.round(c.share*100)+'%' : '·'}</td>)}
-                  </tr>))}</tbody>
-              </table>
-            </div>
-            <h4 className="text-sm font-medium text-slate-600 mb-2">渠道能力缺口（{D.gaps.length}）</h4>
-            {D.gaps.length === 0 ? <p className="text-xs text-slate-400">暂无明显缺口</p> : (
-              <div className="space-y-1.5">{D.gaps.slice(0,20).map((g,i) => (
-                <div key={i} className="rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600">
-                  <b className="text-slate-700">{g.ch}</b>：整体份额 {(g.chShare*100).toFixed(1)}%，但在「{g.cat}」仅 {(g.catShare*100).toFixed(1)}% → 该品类通货能力不足，可针对性提供样品、内容素材或品类专项返利
-                </div>))}</div>
-            )}
-          </>
-        )}
-      </Card>
     </div>
   );
 }
@@ -7573,10 +7653,6 @@ function GistSyncModal({data,onLoad,onClose}){
   // 推送阶段提示（双写链路在慢网络下需 2-4 分钟，避免误以为卡死）
   const [stage,setStage]=useState('');
 
-  // Token 有效性校验：粘贴后先校验，避免密码框不可见导致的无效推送（401 Bad credentials 盲猜）
-  const [tkStat,setTkStat]=useState('');
-  const checkToken=async()=>{const tk=(token||'').trim(); if(!tk){setTkStat('❌ 请先输入 Token');return;} setTkStat('校验中…'); try{const r=await fetch('https://api.github.com/user',{headers:{'Authorization':'token '+tk,'Accept':'application/vnd.github.v3+json'}}); if(r.status===401){setTkStat('❌ Token 无效（Bad credentials）：请确认粘贴的是最新生成的那把，注意区分字母 O 和数字 0');return;} if(!r.ok){setTkStat('⚠️ 校验请求失败 HTTP '+r.status+'，可稍后重试或直接推送');return;} const u=await r.json(); const scopes=r.headers.get('X-OAuth-Scopes')||''; const hasGist=scopes.split(',').map(s=>s.trim()).includes('gist'); setTkStat(hasGist?('✅ Token 有效 · 账号 '+u.login+' · 权限：'+(scopes||'无')+'，可以直接推送'):('⚠️ Token 有效但缺少 gist 权限（当前权限：'+(scopes||'无')+'），推送会被拒绝，请到 GitHub 重新生成并勾选 gist'));}catch(e){setTkStat('⚠️ 网络异常：'+e.message);}};
-
   // 带超时的 fetch：任何一步网络 Stall 都在 240s 后报错退出，而不是无限「推送中」
   const fetchT=(url,opts={},ms=240000)=>{const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);return fetch(url,{...opts,signal:c.signal}).finally(()=>clearTimeout(t));};
 
@@ -7609,11 +7685,11 @@ function GistSyncModal({data,onLoad,onClose}){
   const push=async()=>{if(!token){showMsg('请输入 GitHub PAT Token');return;} setLoading(true); setStage('· 0/2 检查远端版本…');
       // v3.7（规则九）：推送前查远端 revision——远端比本地新时提示确认，不静默覆盖（前端无法做原子并发锁，以提示为准）
       if(gistId){ try{ const metaRes=await fetchT(`https://api.github.com/gists/${gistId}`,{headers:{'Authorization':`token ${token}`,'Accept':'application/vnd.github.v3+json'}}); if(metaRes.ok){ const meta=await metaRes.json(); const remoteAt=meta.history&&meta.history[0]?new Date(meta.history[0].committed_at).getTime():0; const localAt=data&&data.exportedAt||0; const lastPush=Number(safeStorage.getItem('zhaofeng_last_push_at')||0); if(remoteAt>Math.max(localAt,lastPush)+5000){ const go=window.confirm('远端 Gist 的最近更新（'+new Date(remoteAt).toLocaleString('zh-CN')+'）晚于本地数据。继续推送将覆盖远端更新，确认继续？'); if(!go){ setLoading(false); setStage(''); return; } } } }catch(_e){} }
-      setStage('· 1/2 推送 Gist（约 3MB）…'); try{const content=JSON.stringify(data); const body={description:'兆丰渠道周转数据',public:false,files:{'data.json':{content}}}; const url=gistId?`https://api.github.com/gists/${gistId}`:'https://api.github.com/gists'; const method=gistId?'PATCH':'POST'; const res=await fetchT(url,{method,headers:{'Authorization':`token ${token}`,'Content-Type':'application/json','Accept':'application/vnd.github.v3+json'},body:JSON.stringify(body)}); const json=await res.json(); if(!res.ok)throw new Error(json.message||`HTTP ${res.status}`); const newId=json.id; if(newId){setGistId(newId); safeStorage.setItem('zhaofeng_gist_id',newId);} safeStorage.setItem('zhaofeng_last_push_at', String(Date.now())); setStage('· 2/2 双写在线数据文件（约 4MB，慢网需 1-2 分钟）…'); let pagesMsg=''; try{await pushDataJsonToRepo(content,token); pagesMsg='；✅ 在线数据文件已同步（只读版约 1 分钟后可见）';}catch(e2){pagesMsg=`；⚠️ 在线数据文件同步失败（${e2.message}），只读版将显示上一次的数据，请确认 Token 已勾选 repo 权限后重推`;} showMsg((gistId?'✅ Gist 更新成功':`✅ Gist 创建成功，ID: ${newId}`)+pagesMsg);}catch(e){showMsg('❌ 失败: '+(e.name==='AbortError'?'网络超时（240s），请检查网络后重试':e.message));}finally{setLoading(false); setStage('');}};
+      setStage('· 1/2 推送 Gist（约 3MB）…'); try{const content=JSON.stringify(data,null,2); const body={description:'兆丰渠道周转数据',public:false,files:{'data.json':{content}}}; const url=gistId?`https://api.github.com/gists/${gistId}`:'https://api.github.com/gists'; const method=gistId?'PATCH':'POST'; const res=await fetchT(url,{method,headers:{'Authorization':`token ${token}`,'Content-Type':'application/json','Accept':'application/vnd.github.v3+json'},body:JSON.stringify(body)}); const json=await res.json(); if(!res.ok)throw new Error(json.message||`HTTP ${res.status}`); const newId=json.id; if(newId){setGistId(newId); safeStorage.setItem('zhaofeng_gist_id',newId);} safeStorage.setItem('zhaofeng_last_push_at', String(Date.now())); setStage('· 2/2 双写在线数据文件（约 4MB，慢网需 1-2 分钟）…'); let pagesMsg=''; try{await pushDataJsonToRepo(content,token); pagesMsg='；✅ 在线数据文件已同步（只读版约 1 分钟后可见）';}catch(e2){pagesMsg=`；⚠️ 在线数据文件同步失败（${e2.message}），只读版将显示上一次的数据，请确认 Token 已勾选 repo 权限后重推`;} showMsg((gistId?'✅ Gist 更新成功':`✅ Gist 创建成功，ID: ${newId}`)+pagesMsg);}catch(e){showMsg('❌ 失败: '+(e.name==='AbortError'?'网络超时（240s），请检查网络后重试':e.message));}finally{setLoading(false); setStage('');}};
 
   const pull=async()=>{if(!gistId){showMsg('请输入 Gist ID');return;} setLoading(true); try{const res=await fetch(`https://api.github.com/gists/${gistId}`,{headers:token?{'Authorization':`token ${token}`,'Accept':'application/vnd.github.v3+json'}:{}}); const json=await res.json(); if(!res.ok)throw new Error(json.message||`HTTP ${res.status}`); const file=json.files?.['data.json']; if(!file)throw new Error('Gist 中未找到 data.json'); let content=file.content; if(file.truncated||!content){const rawRes=await fetchT(file.raw_url+`?t=${Date.now()}`,{},240000); if(!rawRes.ok)throw new Error(`raw 下载失败 HTTP ${rawRes.status}`); content=await rawRes.text();} let parsed; try{parsed=JSON.parse(content);}catch(pe){throw new Error('数据下载不完整（网络中断），请重试');} onLoad(parsed); safeStorage.setItem('zhaofeng_gist_id',gistId); showMsg('✅ 拉取成功，数据已更新');}catch(e){showMsg('❌ 失败: '+(e.name==='AbortError'?'网络超时（240s），请检查网络后重试':e.message));}finally{setLoading(false);}};
 
-  return <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/40 p-4 overflow-y-auto"><div className="bg-white rounded-2xl shadow-xl w-full max-w-md my-auto"><div className="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h3 className="font-bold flex items-center gap-2"><Upload className="w-5 h-5 text-indigo-600"/>Gist 同步</h3><button onClick={onClose} className="..."><X className="w-5 h-5"/></button></div><div className="p-5 space-y-4"><div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-700"><p className="font-semibold">首次使用流程：</p><ol className="list-decimal list-inside mt-1 space-y-0.5"><li>生成 Token，勾选 gist + repo 权限（repo 用于在线数据文件双写）</li><li>输入 Token 点击「推送」→ 自动生成 secret Gist</li><li>记录 Gist ID，填入 HTML 中 GIST_ID 常量</li></ol></div><div className="space-y-2"><label className="text-sm text-slate-600">GitHub PAT Token</label><div className="flex gap-2"><input type="password" value={token} onChange={e=>{setToken(e.target.value.trim());setTkStat('');}} placeholder="ghp_xxxxxxxxxxxx" className="flex-1 border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"/><button type="button" onClick={checkToken} className="shrink-0 text-xs px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium">校验</button></div>{tkStat&&<p className="text-xs text-slate-500 leading-relaxed">{tkStat}</p>}</div><div className="space-y-2"><label className="text-sm text-slate-600">Gist ID</label><input type="text" value={gistId} onChange={e=>setGistId(e.target.value)} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"/></div>{status&&<p className="text-xs px-3 py-2 rounded-lg bg-slate-50 text-slate-700">{status}</p>}<div className="flex justify-end gap-2"><button onClick={onClose} className="...">关闭</button><button onClick={pull} disabled={loading} className="...">拉取</button><button onClick={push} disabled={loading} className="...">{loading?('推送中 '+stage):'推送'}</button></div></div></div></div>;
+  return <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/40 p-4 overflow-y-auto"><div className="bg-white rounded-2xl shadow-xl w-full max-w-md my-auto"><div className="flex items-center justify-between px-5 py-4 border-b border-slate-100"><h3 className="font-bold flex items-center gap-2"><Upload className="w-5 h-5 text-indigo-600"/>Gist 同步</h3><button onClick={onClose} className="..."><X className="w-5 h-5"/></button></div><div className="p-5 space-y-4"><div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-700"><p className="font-semibold">首次使用流程：</p><ol className="list-decimal list-inside mt-1 space-y-0.5"><li>生成 Token，勾选 gist + repo 权限（repo 用于在线数据文件双写）</li><li>输入 Token 点击「推送」→ 自动生成 secret Gist</li><li>记录 Gist ID，填入 HTML 中 GIST_ID 常量</li></ol></div><div className="space-y-2"><label className="text-sm text-slate-600">GitHub PAT Token</label><input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="ghp_xxxxxxxxxxxx" className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"/></div><div className="space-y-2"><label className="text-sm text-slate-600">Gist ID</label><input type="text" value={gistId} onChange={e=>setGistId(e.target.value)} className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm font-mono"/></div>{status&&<p className="text-xs px-3 py-2 rounded-lg bg-slate-50 text-slate-700">{status}</p>}<div className="flex justify-end gap-2"><button onClick={onClose} className="...">关闭</button><button onClick={pull} disabled={loading} className="...">拉取</button><button onClick={push} disabled={loading} className="...">{loading?('推送中 '+stage):'推送'}</button></div></div></div></div>;
 
 }
 
