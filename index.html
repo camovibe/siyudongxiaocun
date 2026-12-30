@@ -10,6 +10,8 @@
 
 <title>兆丰渠道周转 · 全维看板</title>
 
+<!-- v3.13.1 在线版取数修复（零口径改动）：syncFromGist 改为 gist 与 ./data.json 双通道并行拉取、按 exportedAt 取最新——修复在线只读版被静态备份 gist 永久钉在旧数据的问题；DEFAULT_GIST_ID 指向 12/30 活跃推送 gist -->
+
 <!-- v3.13 Gist 链路修复（在 v3.12 之上，数值口径零改动）：① 合并 12/24 新增的「明年批采毛利测算」模拟器（nyp 内核 + 情景 CSV 导入），恢复被回退的 v3.9 活动未来周预录 / v3.8.2 本地草稿手动重试 / v3.11 渠道利润质量与滞销通货面板 / v3.12 库存GMV双口径趋势 / Gist Token 快捷校验；② 修复推送——原 Gist 被删除导致 PATCH 404 时自动创建新 Gist 并保存新 ID；③ DEFAULT_GIST_ID 指向 12/25 完整数据备份 gist -->
 
 <!-- v3.11 新增（在 v3.10 之上，零口径改动）：① 利润监控页新增「渠道利润质量 · 沟通策略（分销商为主·品牌为辅）」面板：近4周/累计 分销商毛利率·净利率·净利额、净利率周环比与近4周vs前4周变化(pp)、分销商净利排名及排名变化、利润效率差、供价上调空间、价格指数、品牌毛利与利润分配比（辅）、四象限沟通策略与预警；有 SKU×渠道 明细按精确口径，否则按当周全渠道 SKU 结构估算并标注；② 机会洞察页新增「滞销与渠道通货能力」面板：SKU/品类滞销分级（阈值可调，新品保护）、积压超额件数（取整）与货值、品类渠道集中度、渠道×品类通货矩阵、渠道能力缺口、滞销 SKU 去化渠道与铺货机会；均支持 CSV 导出 -->
@@ -184,7 +186,7 @@ const CH_COLOR = ['#6366f1','#ec4899','#06b6d4','#10b981','#f59e0b','#8b5cf6','#
 
 
 
-const DEFAULT_GIST_ID = '40ff2c772d026ebc78297b82d8eb947f';
+const DEFAULT_GIST_ID = 'b66a8b48d8c8b24d052a0f51b1e4bcb3';
 
 
 
@@ -1536,7 +1538,9 @@ function Dashboard(){
 
     const ctrl = new AbortController(); syncAbortRef.current = ctrl;
 
-    // 数据源优先级：URL ?gist= > 用户保存 gistId > DEFAULT_GIST_ID > 同目录 ./data.json
+    // v3.13.1：双通道取数——gist 与 ./data.json 并行拉取，按 exportedAt 取最新者；
+    // 修复「DEFAULT_GIST_ID 指向静态备份 gist、pages 双写才是最新」时在线版永久卡在旧数据的问题。
+    // URL 显式 ?gist= 时保持 gist 优先（分享链接语义）。
     const gistId = gistIdFromUrl || safeStorage.getItem('zhaofeng_gist_id') || DEFAULT_GIST_ID || '';
 
     const stale = () => seq !== syncSeqRef.current || ctrl.signal.aborted;
@@ -1545,29 +1549,45 @@ function Dashboard(){
 
     try {
 
+      let gistData = null;
+
       if (gistId) {
 
         try {
 
-          const d = await fetchGistDataJson(gistId, ctrl.signal);
+          gistData = await fetchGistDataJson(gistId, ctrl.signal);
 
           if (stale()) return;
 
-          if (applyRemoteData(d, 'gist_' + gistId)) return;
-
-        } catch(e) { if (stale()) return; try { console.warn('[sync] gist source failed, fallback to ./data.json:', e && e.message); } catch(_) {} }
+        } catch(e) { if (stale()) return; try { console.warn('[sync] gist source failed:', e && e.message); } catch(_) {} }
 
       }
 
-      const r = await fetch('./data.json?t=' + Date.now(), { signal: ctrl.signal });
+      let pagesData = null;
 
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      try {
 
-      const d = await r.json();
+        const r = await fetch('./data.json?t=' + Date.now(), { signal: ctrl.signal });
+
+        if (r.ok) pagesData = await r.json();
+
+      } catch(e) { if (stale()) return; try { console.warn('[sync] pages source failed:', e && e.message); } catch(_) {} }
 
       if (stale()) return;
 
-      if (!applyRemoteData(d, 'pages')) setSyncInfo(s => ({ ...s, status:'error' }));
+      const gAt = (gistData && gistData.exportedAt) || 0;
+
+      const pAt = (pagesData && pagesData.exportedAt) || 0;
+
+      const gistFirst = gistIdFromUrl ? !!gistData : (gistData && (!pagesData || gAt > pAt));
+
+      if (gistFirst && gistData && applyRemoteData(gistData, 'gist_' + gistId)) return;
+
+      if (pagesData && applyRemoteData(pagesData, 'pages')) return;
+
+      if (gistData && applyRemoteData(gistData, 'gist_' + gistId)) return;
+
+      setSyncInfo(s => ({ ...s, status:'error' }));
 
     } catch(e) {
 
