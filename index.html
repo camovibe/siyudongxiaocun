@@ -10,6 +10,8 @@
 
 <title>兆丰渠道周转 · 全维看板</title>
 
+<!-- v3.13.2 经 DeepSeek DUAL 审计加固：exportedAt 统一转时间戳比较（兼容字符串/ISO 日期，避免字典序比较错误）；data.json 拉取加 cache:'no-store' 防代理忽略 query 缓存。URL 显式 ?gist= 强制优先 gist 属设计语义（分享快照），注释保留说明。 -->
+
 <!-- v3.13.1 在线版取数修复（零口径改动）：syncFromGist 改为 gist 与 ./data.json 双通道并行拉取、按 exportedAt 取最新——修复在线只读版被静态备份 gist 永久钉在旧数据的问题；DEFAULT_GIST_ID 指向 12/30 活跃推送 gist -->
 
 <!-- v3.13 Gist 链路修复（在 v3.12 之上，数值口径零改动）：① 合并 12/24 新增的「明年批采毛利测算」模拟器（nyp 内核 + 情景 CSV 导入），恢复被回退的 v3.9 活动未来周预录 / v3.8.2 本地草稿手动重试 / v3.11 渠道利润质量与滞销通货面板 / v3.12 库存GMV双口径趋势 / Gist Token 快捷校验；② 修复推送——原 Gist 被删除导致 PATCH 404 时自动创建新 Gist 并保存新 ID；③ DEFAULT_GIST_ID 指向 12/25 完整数据备份 gist -->
@@ -1567,7 +1569,7 @@ function Dashboard(){
 
       try {
 
-        const r = await fetch('./data.json?t=' + Date.now(), { signal: ctrl.signal });
+        const r = await fetch('./data.json?t=' + Date.now(), { signal: ctrl.signal, cache: 'no-store' });
 
         if (r.ok) pagesData = await r.json();
 
@@ -1575,9 +1577,11 @@ function Dashboard(){
 
       if (stale()) return;
 
-      const gAt = (gistData && gistData.exportedAt) || 0;
+      const toTs = v => { const n = Number(v); if (isFinite(n) && n > 0) return n; const t = Date.parse(v || ''); return isFinite(t) ? t : 0; }; // v3.13.2：兼容字符串/日期型 exportedAt
 
-      const pAt = (pagesData && pagesData.exportedAt) || 0;
+      const gAt = toTs(gistData && gistData.exportedAt);
+
+      const pAt = toTs(pagesData && pagesData.exportedAt);
 
       const gistFirst = gistIdFromUrl ? !!gistData : (gistData && (!pagesData || gAt > pAt));
 
